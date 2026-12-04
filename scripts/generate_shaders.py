@@ -362,6 +362,11 @@ def build_shader(name: str, props_block: str, declared: dict[str, str], stored: 
     metallic = "_Metallic" if "_Metallic" in floats else None
     smoothness = pick(["_Smoothness", "_Glossiness"], floats, own)
     cutoff = "_Cutoff" if "_Cutoff" in floats and ("clip" in lname or "cutout" in lname or "decal" in lname) else None
+    # Ciconia's Cutout shaders clip on their own inputs and never read _Cutoff (which their materials keep from the
+    # Standard shader): without this the Magic Academy vines were solid quads (issue #6), the harp a grey panel
+    ciconia_cutout = cutoff is None and {"_IntensityCutoutMap", "_UseBaseColorAlpha", "_InvertCutout"} <= floats \
+        and "_CutoutMap" in tex
+    alpha_test = bool(cutoff) or ciconia_cutout
     overlay = "_ColorOverlay" if "_ColorOverlay" in colors and "_ColorOverlayAmount" in floats else None
     fresnel = "_FresnelColor" if "_FresnelColor" in colors and "_FresnelPower" in floats else None
     tiling_xy = "_TilingX" in floats and "_TilingY" in floats
@@ -430,6 +435,11 @@ def build_shader(name: str, props_block: str, declared: dict[str, str], stored: 
         uv = f"IN.texUV * {albedo}_ST.xy + {albedo}_ST.zw"
     else:
         uv = "IN.texUV"
+    if ciconia_cutout and "_GlobalXYTilingXYZWOffsetXY" in colors:
+        # Ciconia's "Global" tiling and offset, on top of each texture's own (the cutout mask has only its own): every
+        # material in R.E.P.O. 0.5.4 keeps (1, 1, 0, 0), so for a later one. From EviLinArm's PR #7
+        declare("float4", "_GlobalXYTilingXYZWOffsetXY")
+        uv = f"({uv}) * _GlobalXYTilingXYZWOffsetXY.xy + _GlobalXYTilingXYZWOffsetXY.zw"
     if scroll:
         declare("float", "_Scroll")
         uv = f"({uv}) + _Time.y * _Scroll * 0.05"
@@ -440,6 +450,17 @@ def build_shader(name: str, props_block: str, declared: dict[str, str], stored: 
         body.append(f"fixed4 c = tex2D({albedo}, uv);")
     else:
         body.append("fixed4 c = fixed4(1, 1, 1, 1);")
+    if ciconia_cutout:
+        # As the compiled original: the base colour's alpha (before the colour tint, optionally inverted) or the red of
+        # a separate mask with its own tiling, optionally inverted, against "Alpha Cutoff"
+        for n in ("_InvertABaseColor", "_UseBaseColorAlpha", "_InvertCutout", "_IntensityCutoutMap"):
+            declare("float", n)
+        declare("sampler2D", "_CutoutMap")
+        declare("float4", "_CutoutMap_ST")
+        body.append("float cut = _InvertABaseColor != 0 ? 1 - c.a : c.a;")
+        body.append("if (_UseBaseColorAlpha == 0) cut = tex2D(_CutoutMap, IN.texUV * _CutoutMap_ST.xy + _CutoutMap_ST.zw).r;")
+        body.append("if (_InvertCutout != 0) cut = saturate(1 - cut);")
+        body.append("clip(cut - _IntensityCutoutMap);")
     if color:
         declare("fixed4", color)
         channels = "" if colour_has_alpha(props_block, color, stored["alpha"].get(color), bool(cutoff)) else ".rgb"
@@ -554,15 +575,15 @@ def build_shader(name: str, props_block: str, declared: dict[str, str], stored: 
         body.append("o.Alpha = c.a;")
 
     tags = '"Queue"="Transparent" "RenderType"="Transparent" "IgnoreProjector"="True"' if transparent else \
-        ('"Queue"="AlphaTest" "RenderType"="TransparentCutout"' if cutoff else '"RenderType"="Opaque"')
-    if pass_ and not cutoff:
+        ('"Queue"="AlphaTest" "RenderType"="TransparentCutout"' if alpha_test else '"RenderType"="Opaque"')
+    if pass_ and not alpha_test:
         tags = state_tags(state, pass_)
     props_block = declare_properties(props_block, declared, uniforms + [f"float {n};" for n in extra_floats])
     lighting = "Standard" if not unlit else "Lambert"
     options = ["fullforwardshadows"] if not unlit and not transparent else []
     if transparent:
         options.append("alpha:fade")
-    if cutoff:
+    if alpha_test:
         options.append("addshadow")
     if no_fog:
         options.append("nofog")

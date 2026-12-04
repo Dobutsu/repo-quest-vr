@@ -6,7 +6,9 @@ namespace RepoQuest.Builder.Pipeline;
 /// <summary>
 /// Turns the export into the Unity project for Quest: the work the bash scripts make-quest-project.sh, make-quest-vr.sh,
 /// apply-quest-runtime.sh and the copying part of build-quest.sh did, in the same order and with the same results.
-/// The project is recreated from the export every time; its Library (Unity's import cache, the slow part) is kept.
+/// The project is recreated from the export whenever its assets' inputs changed; its Library (Unity's import cache, the
+/// slow part) is kept. When only code changed (<see cref="Kit.CodeHash"/>, the baked game) the code is copied into the
+/// project on disk and nothing else is touched.
 /// </summary>
 public sealed class ProjectStep : BuildStep
 {
@@ -48,12 +50,16 @@ public sealed class ProjectStep : BuildStep
 
     public override string Id => "project";
 
+    /// <summary>state.json: the assets stamp (<see cref="BuildContext.ProjectAssets"/>) the project on disk was made from</summary>
+    public const string AssetsKey = "project-assets";
+
     public override string Stamp(BuildContext context, IReadOnlyDictionary<string, string> earlierStamps)
     {
         var pins = context.Kit.Manifest.Downloads;
-        return Hashing.Combine(Id, earlierStamps.GetValueOrDefault("export"), BakeStep.OutputHash(context),
-            context.Kit.ContentHash, context.Kit.Manifest.Unity.Version, pins.BepInEx.Sha256,
+        context.ProjectAssets = Hashing.Combine(AssetsKey, earlierStamps.GetValueOrDefault("export"),
+            context.Kit.AssetsHash, context.Kit.Manifest.Unity.Version, pins.BepInEx.Sha256,
             string.Join(',', pins.NuGet.Select(p => p.Sha256)), pins.BuiltinShaders.Sha256);
+        return Hashing.Combine(Id, context.ProjectAssets, BakeStep.OutputHash(context), context.Kit.CodeHash);
     }
 
     public override bool ResultExists(BuildContext context) =>
@@ -71,6 +77,22 @@ public sealed class ProjectStep : BuildStep
         var bepInExCore = await context.ThirdParty.BepInExCoreAsync(ct);
         var discoverState = await context.ThirdParty.NuGetLibAsync("customdiscoverstatelib", ct);
         await context.ThirdParty.BuiltinShadersAsync(ct);
+
+        var assets = context.ProjectAssets ?? throw new InvalidOperationException("project stamp not computed");
+        if (!context.Options.Force && context.State.Stamps.GetValueOrDefault(AssetsKey) == assets && ResultExists(context))
+        {
+            // Only code changed (a builder update with the same game and assets): the project keeps everything else,
+            // and the Unity step builds the scripts only
+            Log.Info("project: same assets as the project on disk, updating the code only");
+            await ApplyQuestRuntimeAsync(context, bepInExCore, ct);
+            await AddRepoXRAsync(context, bepInExCore, discoverState, ct);
+            CopyRuntimeScripts(context, removeOthers: true);
+            Report(context, 1, "done");
+            return;
+        }
+        // The project is recreated: until it is complete it matches no assets stamp
+        context.State.Stamps.Remove(AssetsKey);
+        context.SaveState();
 
         // make-quest-project.sh
         Step(context, "copy");
@@ -131,16 +153,32 @@ public sealed class ProjectStep : BuildStep
         var tools = context.Kit.UnityTools;
         var repoQuest = Path.Combine(project, "Assets", "RepoQuest");
         FileOps.CopyFiles(Path.Combine(tools, "Editor"), "*.cs", editorDir);
-        FileOps.CopyFiles(Path.Combine(tools, "Runtime"), "*.cs", Path.Combine(repoQuest, "Runtime"));
-        // Scripts that prefabs reference (StereoHalo) keep a fixed GUID
-        FileOps.CopyFiles(Path.Combine(tools, "Runtime"), "*.cs.meta", Path.Combine(repoQuest, "Runtime"));
+        CopyRuntimeScripts(context, removeOthers: false);
         // Shaders our runtime code creates materials from (Shader.Find): Resources keeps them in the build
         FileOps.CopyFiles(Path.Combine(tools, "Runtime", "Shaders"), "*.shader", Path.Combine(repoQuest, "Resources"));
         // Shared shader code the generated and Standard shaders include (per-pixel lamps)
         FileOps.CopyFiles(Path.Combine(tools, "Runtime", "Shaders"), "*.cginc", Path.Combine(repoQuest, "Shaders"));
         // The graphics states recorded on a Quest 3, whose pipelines ShaderStateTrace creates ahead of time
         CopyTree(Path.Combine(tools, "StreamingAssets", "RepoQuest"), Path.Combine(project, "Assets", "StreamingAssets", "RepoQuest"));
+        context.State.Stamps[AssetsKey] = assets;
         Report(context, 1, "done");
+    }
+
+    /// <summary>Our runtime scripts; for a code update also without the ones the kit no longer has</summary>
+    private static void CopyRuntimeScripts(BuildContext context, bool removeOthers)
+    {
+        var source = Path.Combine(context.Kit.UnityTools, "Runtime");
+        var target = Path.Combine(context.Workspace.Project, "Assets", "RepoQuest", "Runtime");
+        if (removeOthers && Directory.Exists(target))
+            foreach (var old in Directory.EnumerateFiles(target, "*.cs"))
+                if (!File.Exists(Path.Combine(source, Path.GetFileName(old))))
+                {
+                    FileOps.DeleteFile(old);
+                    FileOps.DeleteFile(old + ".meta");
+                }
+        FileOps.CopyFiles(source, "*.cs", target);
+        // Scripts that prefabs reference (StereoHalo) keep a fixed GUID
+        FileOps.CopyFiles(source, "*.cs.meta", target);
     }
 
     /// <summary>A fresh copy of the export, with the previous Library moved back in</summary>

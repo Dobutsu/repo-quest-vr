@@ -40,6 +40,23 @@
         }
       }
     },
+    "unityCli": {
+      "version": "1.1.0",
+      "files": {
+        "win-x64": {
+          "url": "https://public-cdn.cloud.unity3d.com/hub/prod/cli/1.1.0/unity-windows-x64.exe",
+          "sha256": "7c744f5e1e2304a403f9138a75ef4367998876d806472d718de06275249bceab"
+        },
+        "osx-arm64": {
+          "url": "https://public-cdn.cloud.unity3d.com/hub/prod/cli/1.1.0/unity-darwin-arm64",
+          "sha256": "f292255f99434764d61b8cf61b72f3be60e0383934b4c35f82d9daaa72aa6a05"
+        },
+        "osx-x64": {
+          "url": "https://public-cdn.cloud.unity3d.com/hub/prod/cli/1.1.0/unity-darwin-x64",
+          "sha256": "969850c6d2377523c66c3f519ee90d5ac9cd39de3f4e16a0f914aff5d83f8903"
+        }
+      }
+    },
     "steamCmd": {
       "version": "2020-04-02",
       "files": {

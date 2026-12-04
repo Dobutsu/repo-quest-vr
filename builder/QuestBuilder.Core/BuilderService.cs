@@ -7,7 +7,7 @@ using RepoQuest.Builder.Updates;
 namespace RepoQuest.Builder;
 
 /// <summary>Something the consent dialog lists (the UI names and explains it by <see cref="Id"/>)</summary>
-/// <param name="Id">unity-hub, unity-editor, assetripper, python, long-paths, java, ovrport</param>
+/// <param name="Id">unity-cli, unity-editor, assetripper, python, long-paths, java, ovrport</param>
 public sealed record ConsentItem(string Id, string? Version, long DownloadBytes, string? LicenseUrl);
 
 public enum LicenseChoice { CheckAgain, Cancel }
@@ -27,8 +27,9 @@ public interface IBuilderPrompts
     /// <summary>Once, on Windows: exclude <paramref name="workspace"/> from Defender's scanning to build faster?</summary>
     Task<bool> AskDefenderExclusionAsync(string workspace);
 
-    /// <summary>Unity has no license: sign in to Unity Hub and add a free Personal license, then check again</summary>
-    Task<LicenseChoice> AskForUnityLicenseAsync(bool afterFailure);
+    /// <summary>Unity has no license: the player signs in to their Unity account in the browser
+    /// (<paramref name="signIn"/>, which then activates the free Personal license), then checks again</summary>
+    Task<LicenseChoice> AskForUnityLicenseAsync(bool afterFailure, Action signIn);
 
     /// <summary>The game is a version this builder was not tested with: build anyway?</summary>
     Task<bool> ConfirmUntestedGameAsync(string? gameVersion);
@@ -58,7 +59,7 @@ public sealed class BuilderService
 {
     /// <summary>Steps as the window lists them: Unity installation, Python, then the pipeline's steps</summary>
     public static IReadOnlyList<string> Steps { get; } =
-        ["unity-setup", "setup", "export", "bake", "project", "unity", "universal"];
+        [UniversalPreparation.StepId, "unity-setup", "setup", "export", "bake", "project", "unity", "universal"];
 
     /// <summary>A first build: export ~2.5 GB, project with Unity's Library ~30 GB, APKs and tools</summary>
     private const long FirstBuildBytes = 40L << 30;
@@ -267,6 +268,10 @@ public sealed class BuilderService
             throw new OperationCanceledException();
 
         using var awake = SleepBlocker.Start();
+        // Java, ovrport and its OpenXR loaders before anything long: their failing stops the build in seconds
+        var universalTools = Options.Universal
+            ? await UniversalPreparation.EnsureAsync(Workspace, Kit, progress, ct)
+            : null;
         // Unity installs (Hub CLI) while AssetRipper exports and the patches are baked
         using var unityCancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var unityTask = EnsureUnityAsync(unityCancel.Token);
@@ -279,6 +284,7 @@ public sealed class BuilderService
         {
             context = await BuildSession.PrepareAsync(Workspace, Kit, game, null, Options, State, progress,
                 prepareCancel.Token);
+            context.UniversalTools = universalTools;
             await BuildPipeline.RunAsync(context, prepareCancel.Token, until: "bake");
         }
         catch (OperationCanceledException) when (unityTask.IsFaulted && !ct.IsCancellationRequested)
@@ -305,14 +311,14 @@ public sealed class BuilderService
             Log.Info("waiting for the Unity installation");
         context.Unity = Unity = await unityTask;
 
-        await EnsureLicenseAsync(afterFailure: false);
+        await EnsureLicenseAsync(afterFailure: false, ct);
         try
         {
             await BuildPipeline.RunAsync(context, ct);
         }
         catch (BuildException e) when (e.Code == "unity-license")
         {
-            await EnsureLicenseAsync(afterFailure: true);
+            await EnsureLicenseAsync(afterFailure: true, ct);
             await BuildPipeline.RunAsync(context, ct);
         }
         return Options.FinalApkPath(Workspace);
@@ -321,10 +327,10 @@ public sealed class BuilderService
     private async Task AskConsentAsync(bool unityNeeded, CancellationToken ct)
     {
         var items = new List<ConsentItem>();
-        if (unityNeeded && Platform.IsWindows)
+        if (unityNeeded)
         {
-            if (UnityHub.Executable() is null)
-                items.Add(new ConsentItem("unity-hub", null, 200L << 20, "https://unity.com/legal/terms-of-service"));
+            items.Add(new ConsentItem("unity-cli", Kit.Manifest.Downloads.UnityCli?.Version, 50L << 20,
+                "https://unity.com/legal/terms-of-service"));
             items.Add(new ConsentItem("unity-editor", Kit.Manifest.Unity.Version, 6L << 30, "https://unity.com/legal/terms-of-service"));
             items.Add(new ConsentItem("android", null, 0, "https://developer.android.com/studio/terms"));
         }
@@ -375,7 +381,8 @@ public sealed class BuilderService
         progress.StepStarted("unity-setup");
         try
         {
-            var installed = await UnitySetup.EnsureAsync(Workspace, Kit.Manifest.Unity,
+            var cli = await UnityCliAsync(ct);
+            var installed = await UnitySetup.EnsureAsync(Workspace, Kit.Manifest.Unity, cli,
                 new Progress<(string Stage, double? Fraction, string? Detail)>(p =>
                     progress.StepProgress("unity-setup", p.Fraction, p.Stage, p.Detail)), ct);
             progress.StepFinished("unity-setup", StepStatus.Done);
@@ -393,30 +400,58 @@ public sealed class BuilderService
         }
     }
 
-    private async Task EnsureLicenseAsync(bool afterFailure)
+    /// <summary>Unity's command line (pinned in kit.json), downloaded on first use; <paramref name="report"/>: as part
+    /// of the Unity step</summary>
+    private Task<string> UnityCliAsync(CancellationToken ct, bool report = true) => new ThirdParty(Workspace, Kit)
+    {
+        Progress = report
+            ? new Progress<(string Name, DownloadProgress Progress)>(p => progress.StepProgress("unity-setup",
+                p.Progress.Total is { } total ? p.Progress.Done / (double)total : null, "cli-download",
+                $"{p.Progress.Done >> 20}/{(p.Progress.Total ?? 0) >> 20} MB"))
+            : null,
+    }.UnityCliAsync(ct);
+
+    /// <summary>
+    /// A Unity license. Without one the player signs in to their Unity account in the browser (the dialog's button runs
+    /// the CLI's sign-in) and the CLI activates the free Personal license, whose terms the dialog shows; a player
+    /// already signed in (in Unity Hub, in an earlier build) only presses "Check again".
+    /// </summary>
+    private async Task EnsureLicenseAsync(bool afterFailure, CancellationToken ct)
     {
         if (!afterFailure && UnityLicense.LooksLicensed())
             return;
-        while (true)
+        var cli = await UnityCliAsync(ct, report: false);
+        using var signInCancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        Task<bool>? signIn = null;
+        try
         {
-            if (await prompts.AskForUnityLicenseAsync(afterFailure) == LicenseChoice.Cancel)
-                throw new OperationCanceledException();
-            if (UnityLicense.LooksLicensed())
-                return;
+            while (true)
+            {
+                var choice = await prompts.AskForUnityLicenseAsync(afterFailure, () =>
+                {
+                    if (signIn is null || signIn.IsCompleted)
+                        signIn = Task.Run(() => UnityCli.SignInAsync(cli, signInCancel.Token), CancellationToken.None);
+                });
+                if (choice == LicenseChoice.Cancel)
+                    throw new OperationCanceledException();
+                // The browser may still be handing the sign-in back to the CLI
+                if (signIn is { IsCompleted: false } running)
+                    await Task.WhenAny(running, Task.Delay(TimeSpan.FromSeconds(15), ct));
+                if (signIn is { IsCompletedSuccessfully: true, Result: true })
+                    return;
+                if (await UnityCli.ActivatePersonalAsync(cli, ct))
+                    return;
+            }
+        }
+        finally
+        {
+            // A sign-in the player left unfinished must not keep waiting for the browser
+            await signInCancel.CancelAsync();
         }
     }
 
-    /// <summary>Opens Unity Hub for the player to sign in (and to add the Personal license)</summary>
-    public void OpenUnityHub()
-    {
-        var hub = UnityHub.Executable();
-        if (hub is null)
-            return;
-        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(hub) { UseShellExecute = true });
-    }
-
     /// <summary>
-    /// The fallback when the Hub's command line could not install Unity: the Hub's own install dialog for exactly this
+    /// The fallback when Unity's command line could not install Unity: Unity Hub's own install dialog for exactly this
     /// version (the player ticks Android Build Support with OpenJDK and SDK &amp; NDK Tools)
     /// </summary>
     public void OpenUnityInstallInHub()

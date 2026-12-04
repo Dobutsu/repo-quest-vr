@@ -19,6 +19,12 @@ namespace RepoQuest
     /// cosmetic on other players and in the menus is untouched. Checked once a second: cosmetics change, and RepoXR
     /// builds the rig again for each level.
     /// files/arm-shaders-off puts everything back (an A/B test without a build); log lines start with [ArmShaders].
+    ///
+    /// files/arm-test (a test aid; read when it changes, empty or missing undoes it), one per line:
+    ///   hide &lt;text&gt;   renderers on the rig whose name or a material's name contains the text are switched off
+    ///   drop &lt;text&gt;   material slots whose material's name contains the text are taken out (overlays)
+    ///   noshadow      the rig casts no shadows
+    ///   list          logs every renderer on the rig: mesh, vertices, sub-meshes, materials, queue, shadows, size
     /// </summary>
     public sealed class ArmShaders : MonoBehaviour
     {
@@ -29,8 +35,11 @@ namespace RepoQuest
         private readonly Dictionary<Material, Material> copies = new(); // shared material -> its arms copy
         private readonly Dictionary<Material, Shader> inPlace = new(); // instance material -> its own shader
         private readonly Dictionary<Renderer, Material[]> originals = new(); // renderer -> its materials before
+        private readonly Dictionary<Renderer, (bool enabled, UnityEngine.Rendering.ShadowCastingMode shadows, Material[] materials)> tested = new();
         private Type rigType;
         private string offPath;
+        private string testPath;
+        private string testText = "";
         private float nextScan;
         private bool off;
 
@@ -48,6 +57,7 @@ namespace RepoQuest
         private void Awake()
         {
             offPath = Path.Combine(Application.persistentDataPath, "arm-shaders-off");
+            testPath = Path.Combine(Application.persistentDataPath, "arm-test");
             rigType = AppDomain.CurrentDomain.GetAssemblies()
                 .Select(a => a.GetType("RepoXR.Player.VRRig")).FirstOrDefault(t => t != null);
             if (rigType == null)
@@ -74,6 +84,7 @@ namespace RepoQuest
                 }
                 if (!off)
                     Apply();
+                Test();
             }
             catch (Exception e)
             {
@@ -138,6 +149,91 @@ namespace RepoQuest
             }
             if (changed.Count > 0)
                 Debug.Log($"[ArmShaders] {changed.Count} materials on the VR arms: {string.Join(", ", changed)}");
+        }
+
+        private IEnumerable<Renderer> RigRenderers() =>
+            FindObjectsByType(rigType, FindObjectsInactive.Include, FindObjectsSortMode.None)
+                .OfType<Component>().SelectMany(c => c.GetComponentsInChildren<Renderer>(true));
+
+        private void Test()
+        {
+            var text = File.Exists(testPath) ? File.ReadAllText(testPath).Trim() : "";
+            foreach (var renderer in tested.Keys.Where(r => !r).ToList())
+                tested.Remove(renderer);
+            var changed = text != testText;
+            if (changed)
+            {
+                foreach (var (renderer, state) in tested)
+                {
+                    renderer.enabled = state.enabled;
+                    renderer.shadowCastingMode = state.shadows;
+                    if (state.materials != null)
+                        renderer.sharedMaterials = state.materials;
+                }
+                tested.Clear();
+                testText = text;
+                Debug.Log($"[ArmShaders] test: {(text.Length == 0 ? "none" : text.Replace('\n', ';'))}");
+            }
+            if (text.Length == 0)
+                return;
+            var lines = text.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
+            bool Has(Renderer r, string what) => r.name.IndexOf(what, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                r.sharedMaterials.Any(m => m && m.name.IndexOf(what, StringComparison.OrdinalIgnoreCase) >= 0);
+            var log = changed && lines.Contains("list") ? new System.Text.StringBuilder("[ArmShaders] rig renderers:") : null;
+            foreach (var renderer in RigRenderers())
+            {
+                if (log != null)
+                    log.Append("\n  ").Append(Describe(renderer));
+                if (tested.ContainsKey(renderer))
+                    continue;
+                var state = (renderer.enabled, renderer.shadowCastingMode, (Material[])null);
+                foreach (var line in lines)
+                {
+                    var space = line.IndexOf(' ');
+                    var word = space < 0 ? line : line.Substring(0, space);
+                    var arg = space < 0 ? "" : line.Substring(space + 1).Trim();
+                    if (word == "hide" && arg.Length > 0 && Has(renderer, arg))
+                        renderer.enabled = false;
+                    else if (word == "noshadow")
+                        renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    else if (word == "drop" && arg.Length > 0)
+                    {
+                        var materials = renderer.sharedMaterials;
+                        var subMeshes = MeshOf(renderer)?.subMeshCount ?? 1;
+                        var kept = new List<Material>();
+                        for (var i = 0; i < materials.Length; i++)
+                        {
+                            var match = materials[i] && materials[i].name.IndexOf(arg, StringComparison.OrdinalIgnoreCase) >= 0;
+                            if (!match)
+                                kept.Add(materials[i]);
+                            else if (i < subMeshes)
+                                kept.Add(null); // a sub-mesh of its own: left without a material, not drawn
+                        }
+                        if (kept.Count != materials.Length || kept.Any(m => !m))
+                        {
+                            state.Item3 ??= materials;
+                            renderer.sharedMaterials = kept.ToArray();
+                        }
+                    }
+                }
+                tested[renderer] = state;
+            }
+            if (log != null)
+                Debug.Log(log.ToString());
+        }
+
+        private static Mesh MeshOf(Renderer renderer) => renderer is SkinnedMeshRenderer skinned ? skinned.sharedMesh
+            : renderer.TryGetComponent<MeshFilter>(out var filter) ? filter.sharedMesh : null;
+
+        private static string Describe(Renderer renderer)
+        {
+            var mesh = MeshOf(renderer);
+            var materials = string.Join(" + ", renderer.sharedMaterials.Select(m =>
+                m ? $"{m.name} [{m.shader.name}, queue {m.renderQueue}]" : "none"));
+            var skinned = renderer is SkinnedMeshRenderer s ? $", {s.bones.Length} bones, quality {s.quality}" : "";
+            return $"{renderer.name} ({renderer.GetType().Name}, {(renderer.enabled && renderer.gameObject.activeInHierarchy ? "on" : "off")}" +
+                   $"{skinned}): mesh {(mesh ? $"{mesh.name}, {mesh.vertexCount} vertices, {mesh.subMeshCount} sub-meshes" : "none")}, " +
+                   $"{materials}, shadows {renderer.shadowCastingMode}, size {renderer.bounds.size}, layer {LayerMask.LayerToName(renderer.gameObject.layer)}";
         }
 
         private Shader Variant(Shader shader)

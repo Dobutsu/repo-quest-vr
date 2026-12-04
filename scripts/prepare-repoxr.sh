@@ -30,6 +30,9 @@
 #                                    ObjectTurnAccelerationGet (LookInputGet): the Rotation action and the rotate lock
 #                                    (disableRotateTimer) go there, at the speed they had before
 #   0045-pico4-performance-spacewarp  Graphics Mode Performance has Application SpaceWarp on the Pico 4 (Adreno 650)
+#   0047-save-and-reset-vr-bindings  (EviLinArm, PR #11, issue #8) rebinds are saved from the player's active input
+#                                    asset and survive a restart; Reset clears the saved hand's overrides and keeps the
+#                                    port's left-handed defaults
 # Built against the game in work/game (RepoXR's tester mode): the REPO package on DaXcess' feed stops at 0.4.4
 set -euo pipefail
 

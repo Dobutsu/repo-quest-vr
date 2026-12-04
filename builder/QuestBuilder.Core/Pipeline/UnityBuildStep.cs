@@ -17,6 +17,9 @@ public sealed partial class UnityBuildStep : BuildStep
 
     public override string Id => "unity";
 
+    /// <summary>state.json: the assets stamp (<see cref="BuildContext.ProjectAssets"/>) of the last APK Unity built</summary>
+    public const string AssetsKey = "unity-assets";
+
     public override string Stamp(BuildContext context, IReadOnlyDictionary<string, string> earlierStamps)
     {
         var options = context.Options;
@@ -56,38 +59,45 @@ public sealed partial class UnityBuildStep : BuildStep
             FileOps.WriteText(workspace.ReimportMarker, "");
 
         var apk = options.ApkPath(workspace);
-        var buildLog = Path.Combine(workspace.Logs, "unity-build.log");
-        string[] build =
-        [
-            "-batchmode", "-timestamps", "-projectPath", workspace.Project, "-buildTarget", "Android",
-            "-executeMethod", "RepoQuest.Editor.QuestBuild.BuildApk",
-            "-apkPath", apk,
-            "-versionName", options.VersionName,
-            "-versionCode", options.VersionCode.ToString(),
-            .. options.Development ? new[] { "-developmentBuild" } : [],
-            .. options.Profiling ? new[] { "-profiling" } : [],
-            "-logFile", buildLog,
-        ];
-        QuoteSdkManagerPaths(unity);
-        ClearMergedAssets(workspace);
-        ClearGradleTransforms(workspace);
-        var started = DateTime.UtcNow;
-        await RunUnityAsync(context, unity, build, buildLog,
-            new BuildProgress(this, context, ExpectedBuildTime(context.State, freshLibrary)), ct);
-        var log = File.ReadAllText(buildLog);
-        foreach (var line in log.Split('\n').Select(WithoutTimestamp).Where(l => l.StartsWith("[QuestBuild]", StringComparison.Ordinal)))
-            Log.Info(line.TrimEnd());
-        if (!log.Contains("[QuestBuild] result: Succeeded") || !File.Exists(apk))
-            throw Failure(buildLog, "The APK build failed");
-
         var state = context.State;
-        // A first build (every shader compiled) says little about the next ones
-        if (!freshLibrary)
+        QuoteSdkManagerPaths(unity);
+        // Scripts only when the last APK was built from the same assets and Unity's build folder still has its data
+        var scriptsOnly = !options.Force && context.ProjectAssets is { } assets &&
+                          state.Stamps.GetValueOrDefault(AssetsKey) == assets && Directory.Exists(GradleProjects(workspace));
+        if (scriptsOnly)
         {
-            state.UnityBuildDurations.Add((int)(DateTime.UtcNow - started).TotalSeconds);
-            if (state.UnityBuildDurations.Count > 10)
-                state.UnityBuildDurations.RemoveAt(0);
+            Log.Info("unity: same assets as the last APK, building the scripts only");
+            var started = DateTime.UtcNow;
+            try
+            {
+                await BuildApkAsync(context, unity, apk, scriptsOnly: true, ExpectedBuildTime(state.UnityScriptsOnlyDurations,
+                    TimeSpan.FromMinutes(DefaultBuildMinutes / 2)), ct);
+                AddDuration(state.UnityScriptsOnlyDurations, started);
+            }
+            catch (BuildException e)
+            {
+                // Whatever the reason, a full build is what the player would have had without this shortcut
+                Log.Warn($"the scripts-only build failed ({e.Message}); building everything");
+                scriptsOnly = false;
+            }
         }
+        if (!scriptsOnly)
+        {
+            // Until it succeeds, Unity's build folder matches no assets
+            state.Stamps.Remove(AssetsKey);
+            context.SaveState();
+            ClearMergedAssets(workspace);
+            ClearGradleTransforms(workspace);
+            var started = DateTime.UtcNow;
+            await BuildApkAsync(context, unity, apk, scriptsOnly: false, freshLibrary
+                ? TimeSpan.FromMinutes(FirstBuildMinutes)
+                : ExpectedBuildTime(state.UnityBuildDurations, TimeSpan.FromMinutes(DefaultBuildMinutes)), ct);
+            // A first build (every shader compiled) says little about the next ones
+            if (!freshLibrary)
+                AddDuration(state.UnityBuildDurations, started);
+        }
+        if (context.ProjectAssets is not null)
+            state.Stamps[AssetsKey] = context.ProjectAssets;
         state.LastApk = apk;
         state.LastApkHeadset = "quest";
         state.LastApkVersion = options.VersionName;
@@ -202,14 +212,52 @@ public sealed partial class UnityBuildStep : BuildStep
     private static int CountAssets(string project) =>
         Directory.EnumerateFiles(Path.Combine(project, "Assets"), "*.meta", SearchOption.AllDirectories).Count() * 3 / 2;
 
-    private static TimeSpan ExpectedBuildTime(BuildState state, bool freshLibrary)
+    /// <summary>The median of earlier durations</summary>
+    private static TimeSpan ExpectedBuildTime(List<int> durations, TimeSpan fallback)
     {
-        if (freshLibrary)
-            return TimeSpan.FromMinutes(FirstBuildMinutes);
-        if (state.UnityBuildDurations.Count == 0)
-            return TimeSpan.FromMinutes(DefaultBuildMinutes);
-        var sorted = state.UnityBuildDurations.Order().ToList();
+        if (durations.Count == 0)
+            return fallback;
+        var sorted = durations.Order().ToList();
         return TimeSpan.FromSeconds(sorted[(sorted.Count - 1) / 2]);
+    }
+
+    private static void AddDuration(List<int> durations, DateTime started)
+    {
+        durations.Add((int)(DateTime.UtcNow - started).TotalSeconds);
+        if (durations.Count > 10)
+            durations.RemoveAt(0);
+    }
+
+    /// <summary>Unity's Gradle projects of the last APK build (Library/Bee/Android/Prj): a scripts-only build reuses their data</summary>
+    private static string GradleProjects(Workspace workspace) => Path.Combine(workspace.Library, "Bee", "Android", "Prj");
+
+    /// <summary>QuestBuild.BuildApk; <paramref name="scriptsOnly"/>: Unity's BuildScriptsOnly, the rest from the last build</summary>
+    private async Task BuildApkAsync(BuildContext context, UnityInstall unity, string apk, bool scriptsOnly,
+        TimeSpan expected, CancellationToken ct)
+    {
+        var workspace = context.Workspace;
+        var options = context.Options;
+        var buildLog = Path.Combine(workspace.Logs, scriptsOnly ? "unity-build-scripts.log" : "unity-build.log");
+        string[] build =
+        [
+            "-batchmode", "-timestamps", "-projectPath", workspace.Project, "-buildTarget", "Android",
+            "-executeMethod", "RepoQuest.Editor.QuestBuild.BuildApk",
+            "-apkPath", apk,
+            "-versionName", options.VersionName,
+            "-versionCode", options.VersionCode.ToString(),
+            .. scriptsOnly ? new[] { "-scriptsOnly" } : [],
+            .. options.Development ? new[] { "-developmentBuild" } : [],
+            .. options.Profiling ? new[] { "-profiling" } : [],
+            "-logFile", buildLog,
+        ];
+        // An APK left from before must not pass for this build's
+        FileOps.DeleteFile(apk);
+        await RunUnityAsync(context, unity, build, buildLog, new BuildProgress(this, context, expected), ct);
+        var log = File.ReadAllText(buildLog);
+        foreach (var line in log.Split('\n').Select(WithoutTimestamp).Where(l => l.StartsWith("[QuestBuild]", StringComparison.Ordinal)))
+            Log.Info(line.TrimEnd());
+        if (!log.Contains("[QuestBuild] result: Succeeded") || !File.Exists(apk))
+            throw Failure(buildLog, "The APK build failed");
     }
 
     /// <summary>

@@ -25,7 +25,7 @@ How to build
    headset: one APK runs on Quest 2, 3, 3S and Pico 4 / 4 Ultra.
 3. Click "Build APK" and accept the licenses. The builder downloads Unity and everything else. It also offers to
    exclude its working folder from Windows Defender scanning, which makes builds faster; you can say no.
-4. When asked, sign in to Unity Hub with a free Unity account, then come back to the builder.
+4. When asked, sign in with a free Unity account in your browser, then come back to the builder.
 5. The first build takes 1–1.5 hours on a fast computer and 3–5 hours on a slower one, plus the downloads: Unity
    compiles the game's shaders and data once. Leave it running; if you stop it, the next build continues from there.
 6. Connect the headset with the cable and click "Install on the headset". On the headset, the game is in the Library under
@@ -37,7 +37,7 @@ Updates
 
 Uninstall
 - Click "Uninstall…" in the builder. It removes the game from the headset (your saves are copied to the desktop
-  first), its working folder and the Defender exclusion. Unity Hub and Unity are removed in Windows Settings → Apps.
+  first), its working folder and the Defender exclusion. Unity is removed in Windows Settings → Apps.
   Then delete the builder's folder.
 
 Please note
@@ -53,8 +53,9 @@ https://developers.meta.com/horizon/downloads/package/oculus-adb-drivers/
 
 One APK for Quest and Pico: the builder makes the Quest version and converts it with ovrport
 (https://github.com/ovrport/app, GPL-3.0), downloading ovrport and Java 17 for that. The converted APK picks the
-headset's own runtime when it starts. Tested on a Quest 3, a Pico 4 and a Pico 4 Ultra. The first APK from builder
-1.5.0 is signed with a new key, so installing it over an older one reinstalls the game; the builder keeps your saves. On the first start on a
+headset's own runtime when it starts. Tested on a Quest 3, a Pico 4 and a Pico 4 Ultra. Since builder
+1.5.2 the APK is signed with the same key as before 1.5.0 again: over an APK from 1.5.0 or 1.5.1 the game is reinstalled
+once, and the builder keeps your saves. On the first start on a
 Pico 4 the game shows "Preparing graphics" for about a minute while things appear one by one (Pico 4 hangs otherwise),
 and it asks for the microphone in the main menu. Developer mode on the Pico: Settings → General → About, tap "Software version" 7 times, then
 Settings → Developer → USB debugging.
@@ -80,7 +81,7 @@ Quest 3 или Pico 4 из вашей копии игры в Steam. Сборка
    на Quest 2, 3, 3S и Pico 4 / 4 Ultra.
 3. Нажмите «Собрать APK» и примите лицензии. Программа сама скачает Unity и всё остальное. Ещё она предложит
    исключить свою рабочую папку из проверки Защитником Windows, чтобы сборка шла быстрее; можно отказаться.
-4. Когда программа попросит, войдите в Unity Hub с бесплатным аккаунтом Unity и вернитесь в программу.
+4. Когда программа попросит, войдите в бесплатный аккаунт Unity в браузере и вернитесь в программу.
 5. Первая сборка занимает 1–1,5 часа на быстром компьютере и 3–5 часов на медленном, плюс время на загрузки:
    Unity один раз компилирует шейдеры и данные игры. Не прерывайте её; если всё же остановите, следующая сборка
    продолжит с того же места.
@@ -93,7 +94,7 @@ Quest 3 или Pico 4 из вашей копии игры в Steam. Сборка
 
 Удаление
 - Нажмите «Удалить…» в программе. Она удалит игру со шлема (сохранения сначала скопируются на рабочий стол), свою
-  рабочую папку и исключение в Защитнике. Unity Hub и Unity удаляются в «Параметры Windows» → «Приложения». Потом
+  рабочую папку и исключение в Защитнике. Unity удаляется в «Параметры Windows» → «Приложения». Потом
   удалите папку с программой.
 
 Важно
@@ -109,8 +110,8 @@ https://developers.meta.com/horizon/downloads/package/oculus-adb-drivers/
 
 Один APK для Quest и Pico: программа собирает версию для Quest и переделывает её программой ovrport
 (https://github.com/ovrport/app, GPL-3.0), для этого скачивает ovrport и Java 17. При запуске APK сам выбирает
-среду шлема. Проверено на Quest 3, Pico 4 и Pico 4 Ultra. Первый APK из сборщика 1.5.0 подписан новым ключом,
-поэтому установка поверх старого переустанавливает игру; сохранения программа сберегает.
+среду шлема. Проверено на Quest 3, Pico 4 и Pico 4 Ultra. С версии 1.5.2 APK снова подписан тем же ключом,
+что и до 1.5.0: поверх APK из 1.5.0 или 1.5.1 игра один раз переустанавливается, сохранения программа сберегает.
 При первом запуске на Pico 4 игра около минуты показывает «Preparing graphics», а предметы появляются по одному
 (иначе Pico 4 зависает);
 доступ к микрофону она спросит в главном меню. Режим разработчика на Pico: Настройки → Общие → О устройстве,

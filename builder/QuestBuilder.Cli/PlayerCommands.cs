@@ -186,10 +186,13 @@ internal static class PlayerCommands
         public Task<bool> AskDefenderExclusionAsync(string workspace) =>
             Task.FromResult(Ask($"Exclude {workspace} from Windows Defender scanning to build faster (administrator rights)?"));
 
-        public Task<LicenseChoice> AskForUnityLicenseAsync(bool afterFailure)
+        public Task<LicenseChoice> AskForUnityLicenseAsync(bool afterFailure, Action signIn)
         {
-            Console.WriteLine("Unity needs a license: sign in to Unity Hub and add a free Personal license.");
-            return Task.FromResult(Ask("Check again?") ? LicenseChoice.CheckAgain : LicenseChoice.Cancel);
+            Console.WriteLine("Unity needs a license: sign in to your Unity account (free) in the browser; the builder " +
+                              "then adds the free Unity Personal license (Unity's terms: https://unity.com/legal/terms-of-service).");
+            if (Ask("Open Unity's sign-in page in the browser?"))
+                signIn();
+            return Task.FromResult(Ask("Signed in? Check again?") ? LicenseChoice.CheckAgain : LicenseChoice.Cancel);
         }
 
         public Task<bool> ConfirmUntestedGameAsync(string? gameVersion) =>

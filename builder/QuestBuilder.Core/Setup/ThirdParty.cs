@@ -90,6 +90,19 @@ public sealed class ThirdParty
         await Downloader.DownloadAsync(pin.Url, archive, pin.Sha256, Report("builtin shaders"), ct);
     }
 
+    /// <summary>Unity's command line, a single signed binary (no archive) kept in tools/unity-cli-&lt;version&gt;</summary>
+    public async Task<string> UnityCliAsync(CancellationToken ct)
+    {
+        var pin = pins.UnityCli ?? throw new BuildException("kit.json has no Unity CLI download") { Code = "unity-cli-missing" };
+        var file = pin.ForThisMachine();
+        var cli = Path.Combine(workspace.Tools, $"unity-cli-{pin.Version}", Platform.Exe("unity"));
+        await Downloader.DownloadAsync(file.Url, cli, file.Sha256, Report("Unity CLI"), ct);
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(cli, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                                      UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+        return cli;
+    }
+
     private async Task<string> ToolAsync(string name, string version, PinnedFile file, CancellationToken ct)
     {
         var dir = Path.Combine(workspace.Tools, $"{name}-{version}");

@@ -8,7 +8,7 @@ namespace RepoQuest.Builder.App.Views;
 /// <summary>Every dialog of the builder, built and not yet shown (the window shows them; --screenshot renders them)</summary>
 public static class Dialogs
 {
-    private static readonly string[] HubInstallCodes = ["unity-install-failed", "hub-install", "hub-uac", "hub-feed", "hub-signature"];
+    private static readonly string[] HubInstallCodes = ["unity-install-failed"];
 
     public static Dialog<bool> Error(Exception error, Action? createReport, Action? installInHub)
     {
@@ -22,6 +22,7 @@ public static class Dialogs
         {
             dialog.Text(Loc.T("error.installInHubHint"));
             dialog.Action(Loc.T("error.installInHub"), installInHub);
+            dialog.Link(Loc.T("error.downloadHub"), "https://unity.com/download");
         }
         var details = build is not null ? build.Details : error.ToString();
         if (!string.IsNullOrWhiteSpace(details))
@@ -185,15 +186,16 @@ public static class Dialogs
             .Text(Loc.T("notice.privacy"), opacity: 0.8)
             .Button(Loc.T("notice.ok"), true, accent: true);
 
-    public static Dialog<LicenseChoice> License(bool afterFailure, Action openHub)
+    public static Dialog<LicenseChoice> License(bool afterFailure, Action signIn)
     {
         var dialog = new Dialog<LicenseChoice>(Loc.T("license.title"), LicenseChoice.Cancel);
         if (afterFailure)
             dialog.Text(Loc.T("license.failed"), bold: true);
         return dialog.Text(Loc.T("license.intro"))
-            .Steps(Loc.T("license.step1"), Loc.T("license.step2"), Loc.T("license.step3"), Loc.T("license.step4"),
-                Loc.T("license.step5"))
-            .Action(Loc.T("license.openHub"), openHub)
+            .Steps(Loc.T("license.step1"), Loc.T("license.step2"), Loc.T("license.step3"))
+            .Text(Loc.T("license.terms"), opacity: 0.8)
+            .Link(Loc.T("license.termsLink"), "https://unity.com/legal/terms-of-service")
+            .Action(Loc.T("license.signIn"), signIn)
             .Button(Loc.T("common.cancel"), LicenseChoice.Cancel)
             .Button(Loc.T("license.checkAgain"), LicenseChoice.CheckAgain, accent: true);
     }

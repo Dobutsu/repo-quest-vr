@@ -13,7 +13,10 @@ namespace RepoQuest
     /// steadily for SteadySeconds: Unity's request, made while the OpenXR session was starting, crashed the game on
     /// Pico 4 when it got its focus back. Elsewhere (Quest) it asks right away, as Unity did. The voice chat looks the
     /// microphone up every frame, so it picks up a late grant by itself. Once asked (files/mic-permission-asked), never
-    /// again: the player can still allow it in the headset's settings. Log lines start with [MicPermission].
+    /// again for this install: the player can still allow it in the headset's settings. The file holds the APK's
+    /// firstInstallTime, because a reinstall drops the grant but QuestInstaller restores files/ (1.5.0's key change:
+    /// the restored file of the old install kept the game from asking, and the voice chat stayed silent). Log lines
+    /// start with [MicPermission].
     /// </summary>
     public class MicPermission : MonoBehaviour
     {
@@ -29,7 +32,8 @@ namespace RepoQuest
         {
             if (Application.platform != RuntimePlatform.Android || Permission.HasUserAuthorizedPermission(Permission.Microphone))
                 return;
-            if (File.Exists(Path.Combine(Application.persistentDataPath, "mic-permission-asked")))
+            var asked = Path.Combine(Application.persistentDataPath, "mic-permission-asked");
+            if (File.Exists(asked) && ReadAll(asked) == InstallStamp())
                 return;
             var go = new GameObject("RepoQuest Mic Permission");
             DontDestroyOnLoad(go);
@@ -48,6 +52,36 @@ namespace RepoQuest
                 runInstance = runManager.GetField("instance", BindingFlags.Public | BindingFlags.Static);
                 levelCurrent = runManager.GetField("levelCurrent");
                 levelMainMenu = runManager.GetField("levelMainMenu");
+            }
+        }
+
+        /// <summary>The package's firstInstallTime (ms), or "" if Android does not tell (then the file alone counts)</summary>
+        private static string InstallStamp()
+        {
+            try
+            {
+                using var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
+                using var activity = player.GetStatic<AndroidJavaObject>("currentActivity");
+                using var packages = activity.Call<AndroidJavaObject>("getPackageManager");
+                using var info = packages.Call<AndroidJavaObject>("getPackageInfo", activity.Call<string>("getPackageName"), 0);
+                return info.Get<long>("firstInstallTime").ToString();
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[MicPermission] no install time: " + e.Message);
+                return "";
+            }
+        }
+
+        private static string ReadAll(string path)
+        {
+            try
+            {
+                return File.ReadAllText(path).Trim();
+            }
+            catch (IOException)
+            {
+                return null;
             }
         }
 
@@ -87,7 +121,7 @@ namespace RepoQuest
 
             try
             {
-                File.WriteAllText(askedPath, DateTime.Now.ToString("u"));
+                File.WriteAllText(askedPath, InstallStamp());
             }
             catch (IOException) { }
             var callbacks = new PermissionCallbacks();

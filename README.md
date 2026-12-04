@@ -38,7 +38,7 @@ input, the scene handoff, grabbing, vehicles, fonts, the shop mirror) come from
 
 ## What works
 
-The current builder (1.5.0) is for **R.E.P.O. 0.5.4** and Unity 6.3. On 0.5.4 it has been tested on a Quest 3: the
+The current builder (1.5.2) is for **R.E.P.O. 0.5.4** and Unity 6.3. On 0.5.4 it has been tested on a Quest 3: the
 menu, grabbing and turning objects, Application SpaceWarp. Builder 1.4.0 on 0.5.2 was tested on a Quest 3 in
 singleplayer: the menu, levels and the shop; builder 1.2.x on 0.5.1 also in the new Desert level, 72 FPS at its
 extraction point. How many lamps light the scene and

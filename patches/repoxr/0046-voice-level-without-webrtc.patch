@@ -1,0 +1,218 @@
+--- a/RepoXR.csproj
++++ b/RepoXR.csproj
+@@ -72,6 +72,13 @@
+         <Reference Include="Assembly-CSharp-firstpass" Publicize="true">
+             <HintPath>$(TesterGamePath)\REPO_Data\Managed\Assembly-CSharp-firstpass.dll</HintPath>
+         </Reference>
++        <!-- Quest port: Patches/Player/VoiceLevelPatches.cs -->
++        <Reference Include="PhotonVoice.API">
++            <HintPath>$(TesterGamePath)\REPO_Data\Managed\PhotonVoice.API.dll</HintPath>
++        </Reference>
++        <Reference Include="PhotonVoice">
++            <HintPath>$(TesterGamePath)\REPO_Data\Managed\PhotonVoice.dll</HintPath>
++        </Reference>
+     </ItemGroup>
+ 
+     <ItemGroup>
+--- /dev/null
++++ b/Source/Patches/Player/VoiceLevelPatches.cs
+@@ -0,0 +1,199 @@
++using System;
++using HarmonyLib;
++using Photon.Voice;
++using Photon.Voice.Unity;
++using UnityEngine;
++
++namespace RepoXR.Patches.Player;
++
++/// <summary>
++/// Quest port: the voice leaves the headset at the level a PC player's does. On PC the game's Recorder runs
++/// Photon's WebRtcAudioDsp, whose AGC (target -3 dBFS, 9 dB compression gain in the game's prefab) brings every
++/// microphone to the same loudness; the "Microphone Volume" setting then scales that level on the listeners' side
++/// (MicrophoneVolumeSettingRPC, 0-100%). The game's PhotonVoice is built for Windows only, so on Android the DSP turns
++/// itself off ("WebRtcAudioDsp is not supported on this platform Android") and the raw microphone goes out: the
++/// Quest's is much quieter, and 100% sounded like a fraction of a PC player at 100%.
++/// <see cref="VoiceLevel"/> takes the AGC's place in that case only: an adaptive gain towards the speech level the
++/// AGC gives, with a soft limiter, before Photon's level meter and voice detector (so lip sync and the game's
++/// loudness checks see the same level the friends hear).
++/// </summary>
++[RepoXRPatch(RepoXRPatchTarget.Universal)]
++internal static class VoiceLevelPatches
++{
++    private static LocalVoice? leveledVoice;
++
++    [HarmonyPatch(typeof(PlayerVoiceChat), nameof(PlayerVoiceChat.PhotonVoiceCreated))]
++    [HarmonyPostfix]
++    private static void AddVoiceLevel(PlayerVoiceChat __instance)
++    {
++        if (!__instance.photonView || !__instance.photonView.IsMine)
++            return;
++
++        var voice = __instance.localVoice;
++        if (voice == null || ReferenceEquals(voice, leveledVoice))
++            return;
++
++        var dsp = __instance.webRtcAudioDsp;
++        if (dsp && dsp.enabled && dsp.IsSupported)
++            return; // the game's own AGC works here (PC)
++
++        var level = new VoiceLevel(voice.Info.SamplingRate, Mathf.Max(1, voice.Info.Channels),
++            voice.Info.FrameDurationSamples);
++        switch (voice)
++        {
++            case LocalVoiceAudioShort shortVoice:
++                shortVoice.AddPreProcessor(level);
++                break;
++            case LocalVoiceAudioFloat floatVoice:
++                floatVoice.AddPreProcessor(level);
++                break;
++            default:
++                return;
++        }
++
++        leveledVoice = voice;
++        Logger.LogInfo($"[Voice] no WebRTC AGC on this platform: voice level on ({voice.Info.SamplingRate} Hz, " +
++                       $"{voice.Info.Channels} ch)");
++    }
++}
++
++/// <summary>
++/// Adaptive digital gain like WebRTC's AGC: speech frames (above the tracked noise floor) move the gain towards
++/// <see cref="TargetRms"/>, up slowly and down fast, between 0 dB and <see cref="MaxGainDb"/>; quiet frames keep it.
++/// A soft knee limiter keeps the boosted peaks under full scale. Runs on Photon's encoder thread.
++/// </summary>
++internal sealed class VoiceLevel : IProcessor<short>, IProcessor<float>
++{
++    // Speech RMS after WebRTC's AGC at target -3 dBFS with 9 dB compression gain: around -18 dBFS
++    private const float TargetRms = 0.125f;
++    private const float MaxGainDb = 24f;
++    private const float UpDbPerSecond = 6f;
++    private const float DownDbPerSecond = 30f;
++    private const float Knee = 0.6f;
++    private const float LogSeconds = 15f;
++
++    private readonly float frameSeconds;
++    private float gainDb;
++    private float noiseRms = 0.002f;
++
++    // Logged every LogSeconds of speech, so the levels can be checked in logcat
++    private float logSpeech, logInRms, logPeakIn, logPeakOut;
++    private int logFrames, logLimited;
++
++    public VoiceLevel(int samplingRate, int channels, int frameSamples)
++    {
++        frameSeconds = samplingRate > 0 && frameSamples > 0 ? (float)frameSamples / samplingRate : 0.02f;
++    }
++
++    public float[] Process(float[] buf)
++    {
++        if (buf == null || buf.Length == 0)
++            return buf!;
++
++        var rms = Rms(buf, 1f);
++        var gain = Track(rms);
++        var peakIn = 0f;
++        var peakOut = 0f;
++        for (var i = 0; i < buf.Length; i++)
++        {
++            var x = buf[i];
++            peakIn = Mathf.Max(peakIn, Math.Abs(x));
++            var y = Limit(x * gain);
++            peakOut = Mathf.Max(peakOut, Math.Abs(y));
++            buf[i] = y;
++        }
++
++        Report(rms, peakIn, peakOut, gain);
++        return buf;
++    }
++
++    public short[] Process(short[] buf)
++    {
++        if (buf == null || buf.Length == 0)
++            return buf!;
++
++        const float scale = 1f / 32768f;
++        var rms = Rms(buf, scale);
++        var gain = Track(rms);
++        var peakIn = 0f;
++        var peakOut = 0f;
++        for (var i = 0; i < buf.Length; i++)
++        {
++            var x = buf[i] * scale;
++            peakIn = Mathf.Max(peakIn, Math.Abs(x));
++            var y = Limit(x * gain);
++            peakOut = Mathf.Max(peakOut, Math.Abs(y));
++            buf[i] = (short)Mathf.Clamp(Mathf.RoundToInt(y * 32767f), -32767, 32767);
++        }
++
++        Report(rms, peakIn, peakOut, gain);
++        return buf;
++    }
++
++    /// <summary>Updates the noise floor and the gain for one frame; returns the linear gain to apply</summary>
++    private float Track(float rms)
++    {
++        // Noise floor: follows quiet frames quickly, rises slowly through speech
++        noiseRms = rms < noiseRms ? Mathf.Lerp(noiseRms, rms, 0.2f) : noiseRms * (1f + 0.5f * frameSeconds);
++        noiseRms = Mathf.Clamp(noiseRms, 0.0002f, 0.05f);
++
++        var speech = rms > noiseRms * 3f && rms > 0.003f;
++        if (speech)
++        {
++            var wantDb = Mathf.Clamp(20f * Mathf.Log10(TargetRms / rms), 0f, MaxGainDb);
++            gainDb = wantDb > gainDb
++                ? Mathf.Min(wantDb, gainDb + UpDbPerSecond * frameSeconds)
++                : Mathf.Max(wantDb, gainDb - DownDbPerSecond * frameSeconds);
++            logSpeech += frameSeconds;
++            logInRms += rms;
++            logFrames++;
++        }
++
++        return Mathf.Pow(10f, gainDb / 20f);
++    }
++
++    private float Limit(float x)
++    {
++        var a = Math.Abs(x);
++        if (a <= Knee)
++            return x;
++        logLimited++;
++        var over = (a - Knee) / (1f - Knee);
++        var y = Knee + (1f - Knee) * (float)Math.Tanh(over);
++        return x < 0 ? -y : y;
++    }
++
++    private void Report(float rms, float peakIn, float peakOut, float gain)
++    {
++        logPeakIn = Mathf.Max(logPeakIn, peakIn);
++        logPeakOut = Mathf.Max(logPeakOut, peakOut);
++        if (logSpeech < LogSeconds)
++            return;
++
++        Logger.LogInfo($"[Voice] {logSpeech:0} s of speech: input {Db(logInRms / Mathf.Max(1, logFrames)):0.0} dBFS rms, " +
++                       $"peak {Db(logPeakIn):0.0}; gain {20f * Mathf.Log10(gain):0.0} dB; output peak " +
++                       $"{Db(logPeakOut):0.0} dBFS, {logLimited} samples limited; noise {Db(noiseRms):0.0} dBFS");
++        logSpeech = logInRms = logPeakIn = logPeakOut = 0;
++        logFrames = logLimited = 0;
++    }
++
++    private static float Db(float v) => 20f * Mathf.Log10(Mathf.Max(v, 1e-6f));
++
++    private static float Rms(float[] buf, float scale)
++    {
++        double sum = 0;
++        foreach (var x in buf)
++            sum += (double)x * x;
++        return (float)Math.Sqrt(sum / buf.Length) * scale;
++    }
++
++    private static float Rms(short[] buf, float scale)
++    {
++        double sum = 0;
++        foreach (var x in buf)
++            sum += (double)x * x;
++        return (float)Math.Sqrt(sum / buf.Length) * scale;
++    }
++
++    public void Dispose() { }
++}

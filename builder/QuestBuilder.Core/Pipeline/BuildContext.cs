@@ -38,7 +38,11 @@ public sealed class BuildOptions
     /// <summary>Android versionCode of a version: 1.2.3 -> 10203 (always growing with releases; 0.0.0 -> 1)</summary>
     public static int VersionCodeOf(string version)
     {
-        var parts = version.Split('.').Select(p => int.TryParse(p, out var n) ? n : 0).Concat([0, 0, 0]).Take(3).ToArray();
+        // Leading digits of each part: a test version like 1.5.2-test3 keeps its patch number (10502, not 10500, which
+        // would be a downgrade from 1.5.2 and refused by Android when installed over it)
+        var parts = version.Split('.')
+            .Select(p => int.TryParse(new string(p.TakeWhile(char.IsDigit).ToArray()), out var n) ? n : 0)
+            .Concat([0, 0, 0]).Take(3).ToArray();
         return Math.Max(1, parts[0] * 10000 + parts[1] * 100 + parts[2]);
     }
 }
@@ -54,9 +58,18 @@ public sealed class BuildContext
     public required PythonEnv Python { get; init; }
     public required ToolLauncher Tools { get; init; }
     public required ThirdParty ThirdParty { get; init; }
+    /// <summary>Java and ovrport, checked before Unity started (<see cref="Setup.UniversalPreparation"/>), or null</summary>
+    public Setup.UniversalTools? UniversalTools { get; set; }
     public required BuildState State { get; init; }
     public required BuildOptions Options { get; init; }
     public required IBuildProgress Progress { get; init; }
+
+    /// <summary>
+    /// Hash of everything the project's assets come from (the game's export, the kit apart from its code, pinned
+    /// downloads), set with the project step's stamp. When it matches the one the project and the last APK were made
+    /// from, only code changed: the project step copies the code and Unity builds the scripts only.
+    /// </summary>
+    public string? ProjectAssets { get; set; }
 
     /// <summary>The step that is running (downloads report their progress under it)</summary>
     public string CurrentStep { get; set; } = "setup";

@@ -382,11 +382,18 @@ namespace RepoXR.Standalone
                 yield break;
             }
 
-            var friends = backend.FriendsInGame().Where(f => f.LobbyId != 0).ToList();
+            var playing = backend.FriendsInGame();
+            var friends = playing.Where(f => f.LobbyId != 0).ToList();
             if (friends.Count == 0)
             {
-                MenuManager.instance.PagePopUp(Header, HeaderColor,
-                    "None of your Steam friends is in a R.E.P.O. lobby right now.\n\nAsk a friend to host a game, then try again.",
+                // R.E.P.O. locks its lobby when the host starts a run (SteamLobbyManager.LockLobby) and opens it again
+                // only in the lobby menu, so mid-run Steam shows no lobby: PC players cannot "Join game" then either
+                var names = string.Join(", ", playing.Select(f => f.Name).Where(n => n.Length > 0).Take(3));
+                MenuManager.instance.PagePopUp(Header, HeaderColor, playing.Count == 0
+                        ? "None of your Steam friends is playing R.E.P.O. right now.\n\nAsk a friend to host a game, then try again."
+                        : $"<b>{names}</b>{(playing.Count > 3 ? " and others" : "")} {(playing.Count == 1 ? "is" : "are")} playing, " +
+                          "but no game can be joined right now: R.E.P.O. closes the lobby while a run is on.\n\n" +
+                          "Try again when the host is back in the lobby, or ask them to invite you.",
                     "OK", true);
                 yield break;
             }

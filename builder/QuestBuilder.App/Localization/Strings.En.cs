@@ -75,6 +75,8 @@ internal static partial class Strings
         ["build.running"] = "Building… {0}",
         ["build.stopping"] = "Stopping…",
 
+        ["step.universal-setup.title"] = "Quest and Pico tools",
+        ["step.universal-setup.about"] = "Java and ovrport, which make the APK for Quest and Pico: checked before Unity starts.",
         ["step.unity-setup.title"] = "Unity",
         ["step.unity-setup.about"] = "The engine that builds the Quest version. Installed once, about 15 GB.",
         ["step.setup.title"] = "Build tools",
@@ -110,10 +112,12 @@ internal static partial class Strings
         ["activity.hint"] =
             "Unity can stay quiet for half an hour or longer while it compiles the game's code or packs the APK, more on a " +
             "slower computer. If Task Manager shows Unity, il2cpp or java using the CPU, it is still working.",
+        ["stage.unity-setup.cli-download"] = "Downloading Unity's installer",
         ["stage.universal.download"] = "Downloading Java and ovrport",
+        ["stage.universal-setup.java"] = "Checking Java",
+        ["stage.universal-setup.ovrport"] = "Downloading ovrport",
+        ["stage.universal-setup.openxr"] = "Downloading the OpenXR loaders",
         ["stage.universal.patch"] = "Making the APK for Quest and Pico",
-        ["stage.unity-setup.hub-download"] = "Downloading Unity Hub",
-        ["stage.unity-setup.hub-install"] = "Installing Unity Hub",
         ["stage.unity-setup.editor"] = "Downloading Unity",
         ["stage.unity-setup.editor-install"] = "Installing Unity",
 
@@ -206,12 +210,12 @@ internal static partial class Strings
             "To build the game, the builder downloads and installs these programs. All of them are free; each comes " +
             "with its own license.",
         ["consent.download"] = "Download: about {0}",
-        ["consent.unity-hub.title"] = "Unity Hub",
-        ["consent.unity-hub.about"] = "Unity's launcher and installer.",
+        ["consent.unity-cli.title"] = "Unity CLI {0}",
+        ["consent.unity-cli.about"] = "Unity's own command-line installer. It installs Unity and its Android tools.",
         ["consent.unity-editor.title"] = "Unity {0} with Android Build Support (SDK, NDK, OpenJDK)",
         ["consent.unity-editor.about"] = "The engine that builds the game for Quest. About 15 GB on disk.",
         ["consent.android.title"] = "Android SDK and NDK",
-        ["consent.android.about"] = "Google's tools for making Android apps. Unity Hub installs them.",
+        ["consent.android.about"] = "Google's tools for making Android apps. Unity's installer adds them.",
         ["consent.assetripper.title"] = "AssetRipper {0}",
         ["consent.assetripper.about"] = "Turns the game's files into a Unity project. GPL license.",
         ["consent.python.title"] = "Python {0} with packages",
@@ -224,8 +228,8 @@ internal static partial class Strings
         ["consent.long-paths.about"] =
             "A system setting the build needs. Windows will ask for administrator rights.",
         ["consent.signIn"] =
-            "One step is up to you: signing in to Unity Hub with a free Unity account. The builder shows you how when " +
-            "it gets there.",
+            "One step is up to you: signing in with a free Unity account in your browser. The builder shows you how " +
+            "when it gets there.",
         ["consent.agree"] = "I accept these licenses",
         ["consent.accept"] = "Accept",
 
@@ -242,7 +246,7 @@ internal static partial class Strings
         ["remove.defender.title"] = "The Windows Defender exclusion",
         ["remove.defender.about"] = "{0} is scanned again. Windows will ask for administrator rights.",
         ["remove.unity"] =
-            "Unity Hub and Unity {0} were installed by Unity's own installers. If you do not use Unity for anything " +
+            "Unity {0} was installed by Unity's own installer. If you do not use Unity for anything " +
             "else, remove them in Windows Settings → Apps → Installed apps.",
         ["remove.unity.open"] = "Open Installed apps",
         ["remove.exe"] = "The builder cannot delete itself: delete RepoQuestBuilder.exe and its folder afterwards.",
@@ -283,13 +287,13 @@ internal static partial class Strings
         ["license.failed"] = "Unity refused to run without a license.",
         ["license.intro"] =
             "Unity is free, but it runs only after you sign in with a Unity account. It takes a couple of minutes:",
-        ["license.step1"] = "Open Unity Hub (the button below).",
+        ["license.step1"] = "Press \"Sign in to Unity\": Unity's sign-in page opens in your browser.",
         ["license.step2"] = "Sign in, or create a free Unity account.",
-        ["license.step3"] =
-            "If Hub asks for a license: Preferences → Licenses (Manage licenses) → Add → \"Get a free personal license\".",
-        ["license.step4"] = "Do not install the editor Hub suggests (Unity 6): you don't need it.",
-        ["license.step5"] = "Come back here and press \"Check again\".",
-        ["license.openHub"] = "Open Unity Hub",
+        ["license.step3"] = "Come back here and press \"Check again\". The builder adds the free Unity Personal license.",
+        ["license.terms"] =
+            "Unity Personal is free for individuals and small companies; adding it means you accept Unity's terms.",
+        ["license.termsLink"] = "Unity's terms",
+        ["license.signIn"] = "Sign in to Unity",
         ["license.checkAgain"] = "Check again",
 
         ["untested.title"] = "Untested game version",
@@ -315,7 +319,9 @@ internal static partial class Strings
         ["error.installInHub"] = "Install in Unity Hub",
         ["error.installInHubHint"] =
             "Unity Hub opens its install window for the right Unity version. Tick \"Android Build Support\" together " +
-            "with \"OpenJDK\" and \"Android SDK & NDK Tools\", install, then press \"Build APK\" again.",
+            "with \"OpenJDK\" and \"Android SDK & NDK Tools\", install, then press \"Build APK\" again. No Unity Hub " +
+            "yet? Download it from unity.com first.",
+        ["error.downloadHub"] = "Download Unity Hub",
         ["error.unexpected"] = "An unexpected error: {0}",
 
         ["err.download"] =
@@ -340,7 +346,8 @@ internal static partial class Strings
             "Unity is not installed. Install Unity 6000.3.17f1 with Android Build Support (SDK, NDK and OpenJDK) in " +
             "Unity Hub, then build again.",
         ["err.unity-license"] =
-            "Unity refused to work without a license. Sign in to Unity Hub, add a free Personal license and build again.",
+            "Unity refused to work without a license. Build again and sign in to Unity when the builder asks: it adds " +
+            "the free Personal license.",
         ["err.disk-full"] =
             "The disk is full. Free up space (the first build needs about 40 GB) and build again: it continues where it stopped.",
         ["err.disk-space"] =
@@ -361,20 +368,13 @@ internal static partial class Strings
         ["err.unity-failed"] =
             "Unity could not build the APK. Try again; if it happens again, create a report and send it to us.",
         ["err.unity-install-failed"] =
-            "Unity Hub could not install Unity by itself. Install it from Unity Hub's own window: use the button below.",
+            "Unity's installer could not install Unity by itself. Install it from Unity Hub's own window: use the " +
+            "button below.",
         ["err.unity-android-incomplete"] =
             "Unity 6000.3.17f1 is installed, but parts of its Android Build Support are missing on disk, although " +
             "Unity Hub lists them as installed. In Unity Hub open Installs, click ⚙ next to 6000.3.17f1 and choose " +
             "Uninstall. Then press \"Build APK\" again: the builder installs Unity anew.",
-        ["err.hub-feed"] = "Could not reach Unity's download server. Check your internet connection and try again.",
-        ["err.hub-hash"] = "The Unity Hub installer was damaged while downloading. Try again.",
-        ["err.hub-signature"] =
-            "The downloaded Unity Hub installer is not signed by Unity, so it was not run. Try again later, or install " +
-            "Unity Hub from unity.com yourself.",
-        ["err.hub-uac"] =
-            "Installing Unity Hub needs administrator rights, and the Windows prompt was declined. Build again and " +
-            "choose \"Yes\" when Windows asks.",
-        ["err.hub-install"] = "Unity Hub could not be installed. Install it from unity.com, then build again.",
+        ["err.unity-cli-missing"] = "This builder's kit has no Unity installer. Download the builder again.",
         ["err.quest-unauthorized"] =
             "The headset has not allowed USB debugging yet. Put it on, accept the prompt (tick \"Always allow from this " +
             "computer\") and try again.",
@@ -392,6 +392,15 @@ internal static partial class Strings
         ["err.adb-missing"] =
             "The program that installs games on the headset (adb) comes with Unity, which is not installed yet. Build " +
             "the APK first, or install it with SideQuest or Meta Quest Developer Hub.",
+        ["err.universal-setup-java"] =
+            "Java, which makes the APK for Quest and Pico, could not be downloaded or does not start. Check the internet " +
+            "connection and that antivirus software did not block it, then press \"Build APK\" again.",
+        ["err.universal-setup-ovrport"] =
+            "ovrport, which makes the APK for Quest and Pico, could not be downloaded. Check the internet connection, " +
+            "then press \"Build APK\" again.",
+        ["err.universal-setup-openxr"] =
+            "ovrport could not download its OpenXR loaders (the files that start the game on Quest and Pico). Check the " +
+            "internet connection, then press \"Build APK\" again: the builder starts the download over.",
         ["err.universal-convert"] =
             "Making the APK for Quest and Pico failed. The details and logs\\ovrport.log in the working folder say why; " +
             "\"Create report\" collects them.",

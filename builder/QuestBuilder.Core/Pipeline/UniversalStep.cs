@@ -7,14 +7,16 @@ namespace RepoQuest.Builder.Pipeline;
 /// It swaps the OpenXR loader for its own, which loads the headset maker's runtime by ro.product.brand (Meta's on a
 /// Quest, Pico's on a Pico, where it also maps the Touch controller bindings to Pico's), and adds the manifest entries
 /// Pico needs next to the Quest's; the game's own libraries stay as Unity built them. ovrport signs with a key it makes
-/// once in <see cref="Workspace.Ovrport"/>, so a new APK installs over the old one (the first universal APK replaces a
-/// Quest-only one signed with Unity's key: the installer keeps the data). The game does the rest at runtime
+/// in <see cref="Workspace.Ovrport"/>; since 1.5.2 the APK is signed again with the key Unity signs with (the Android
+/// debug keystore, <see cref="DebugKeystorePath"/>), as every APK before 1.5.0 was: an update installs over 1.4.x and
+/// earlier in place, and adb or SideQuest take it too. 1.5.0 and 1.5.1 had ovrport's key, so their players get one more
+/// reinstall (the installer keeps the data). The game does the rest at runtime
 /// (unity-tools/Runtime: ShaderWarmup for the Pico 4's GPU hang, QuestSpaceWarp's frame rate cap on Pico).
 /// </summary>
 public sealed partial class UniversalStep : BuildStep
 {
     /// <summary>ovrport's OpenXR loader release (an "instance"): the newest one not marked experimental, tested 16.10</summary>
-    private const string Instance = "3.3.0";
+    internal const string Instance = "3.3.0";
 
     /// <summary>ovrport's recommended patches, without patch_replace_icon_label (it looks the package up in Meta's
     /// store, where ours is not) and patch_mark_as_debuggable (Android runs debuggable apps slower, on Quest too)</summary>
@@ -24,6 +26,9 @@ public sealed partial class UniversalStep : BuildStep
         "patch_launcher_entry;patch_remove_uses_library;patch_fix_unreal_crash;patch_meta_xr_audio;" +
         "patch_mark_allow_backup";
 
+    /// <summary>The key the APK ends up signed with (part of the stamp: a change rebuilds the APK)</summary>
+    private const string Signing = "unity-debug-keystore";
+
     public override string Id => "universal";
 
     public override bool AppliesTo(BuildContext context) => context.Options.Universal;
@@ -32,7 +37,7 @@ public sealed partial class UniversalStep : BuildStep
     {
         var downloads = context.Kit.Manifest.Downloads;
         return Hashing.Combine(Id, earlierStamps.GetValueOrDefault("unity"), downloads.Ovrport?.Sha256,
-            downloads.Java?.Version, Instance, Patches, context.Options.UniversalApkPath(context.Workspace));
+            downloads.Java?.Version, Instance, Patches, Signing, context.Options.UniversalApkPath(context.Workspace));
     }
 
     public override bool ResultExists(BuildContext context) => File.Exists(context.Options.UniversalApkPath(context.Workspace));
@@ -45,9 +50,16 @@ public sealed partial class UniversalStep : BuildStep
         if (!File.Exists(input))
             throw new BuildException($"Unity's APK to convert is missing: {input}");
 
-        Report(context, null, "download");
-        var java = await context.ThirdParty.JavaAsync(ct);
-        var jar = await context.ThirdParty.OvrportJarAsync(ct);
+        // Ready since before Unity (UniversalPreparation); a build that starts here (--only universal) gets them now
+        string java, jar;
+        if (context.UniversalTools is { } tools)
+            (java, jar) = (tools.Java, tools.Jar);
+        else
+        {
+            Report(context, null, "download");
+            java = await context.ThirdParty.JavaAsync(ct);
+            jar = await context.ThirdParty.OvrportJarAsync(ct);
+        }
 
         Report(context, null, "patch");
         Directory.CreateDirectory(workspace.Ovrport);
@@ -99,10 +111,70 @@ public sealed partial class UniversalStep : BuildStep
                 string.Join('\n', missing)) { Code = "universal-convert" };
         }
 
+        Report(context, null, "sign");
+        await SignWithUnityKeyAsync(context, java, output, ct);
+
         var state = context.State;
         state.LastApk = output;
         state.LastApkHeadset = "universal";
         context.SaveState();
+    }
+
+    /// <summary>
+    /// Signs <paramref name="apk"/> again with Unity's key: apksigner from Unity's Android SDK (build-tools) with the
+    /// debug keystore Unity's Gradle build used for the Quest APK (no custom keystore in our build)
+    /// </summary>
+    private static async Task SignWithUnityKeyAsync(BuildContext context, string java, string apk, CancellationToken ct)
+    {
+        var keystore = DebugKeystorePath();
+        if (!File.Exists(keystore))
+            throw new BuildException("Unity's signing key (the Android debug keystore) is missing", keystore)
+                { Code = "universal-sign" };
+        var unity = context.Unity ?? throw new BuildException("Unity is needed to sign the APK") { Code = "universal-sign" };
+        var buildTools = Path.Combine(unity.AndroidPlayer, "SDK", "build-tools");
+        var signer = Directory.Exists(buildTools)
+            ? Directory.EnumerateFiles(buildTools, "apksigner.jar", SearchOption.AllDirectories)
+                .OrderByDescending(f => f, StringComparer.Ordinal).FirstOrDefault()
+            : null;
+        if (signer is null)
+            throw new BuildException("apksigner is missing from Unity's Android SDK", buildTools) { Code = "universal-sign" };
+
+        var signed = apk + ".signing";
+        FileOps.DeleteFile(signed);
+        var result = await ProcessRunner.RunAsync(new ProcessSpec
+        {
+            FileName = java,
+            Arguments =
+            [
+                "-jar", signer, "sign", "--ks", keystore, "--ks-pass", "pass:android",
+                "--ks-key-alias", "androiddebugkey", "--key-pass", "pass:android",
+                // v2 as Unity's own APK has (apksigner would give minSdk 29 only v3), and v3
+                "--v2-signing-enabled", "true", "--v3-signing-enabled", "true", "--out", signed, apk,
+            ],
+            LogPrefix = "[apksigner] ",
+        }, null, ct);
+        if (result.ExitCode != 0 || !File.Exists(signed))
+        {
+            FileOps.DeleteFile(signed);
+            throw new BuildException($"The APK could not be signed with Unity's key (exit code {result.ExitCode})",
+                result.TailText) { Code = "universal-sign" };
+        }
+        File.Move(signed, apk, overwrite: true);
+        FileOps.DeleteFile(apk + ".idsig");
+    }
+
+    /// <summary>
+    /// The debug keystore Android's Gradle plugin signs with when a build has no keystore of its own (Unity's case):
+    /// ANDROID_USER_HOME, else .android under ANDROID_PREFS_ROOT or ANDROID_SDK_HOME, else under the user's home
+    /// (~/.android on macOS, %USERPROFILE%\.android on Windows)
+    /// </summary>
+    internal static string DebugKeystorePath()
+    {
+        string? Env(string name) => System.Environment.GetEnvironmentVariable(name) is { Length: > 0 } v ? v : null;
+        var root = Env("ANDROID_PREFS_ROOT") ?? Env("ANDROID_SDK_HOME")
+                   ?? System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile);
+        var dir = Env("ANDROID_USER_HOME") ?? Path.Combine(root, ".android");
+        return Path.Combine(dir, "debug.keystore");
     }
 
     /// <summary>What ovrport keeps in its workspace between runs: its signing key (the same one for every APK, so a new

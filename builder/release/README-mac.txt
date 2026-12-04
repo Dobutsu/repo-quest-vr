@@ -32,8 +32,8 @@ How to build
    to Steam only; SteamCMD remembers the login, so game updates later ask for nothing. About 1.5 GB is downloaded.
    SteamCMD is an Intel program: if macOS asks to install Rosetta, agree.
 2. There is nothing to pick for the headset: one APK runs on Quest 2, 3, 3S and Pico 4 / 4 Ultra.
-3. Click "Build APK" and accept the licenses. The builder downloads Unity Hub, Unity and everything else.
-4. When asked, sign in to Unity Hub with a free Unity account, then come back to the builder.
+3. Click "Build APK" and accept the licenses. The builder downloads Unity and everything else.
+4. When asked, sign in with a free Unity account in your browser, then come back to the builder.
 5. The first build takes about an hour on an M1 Pro or newer, plus the downloads. Leave it running; if you stop it, the
    next build continues from there.
 6. Connect the headset with the cable and click "Install on the headset". On the headset, the game is in the Library
@@ -79,8 +79,8 @@ Quest 3 или Pico 4 из вашей копии игры в Steam. Сборка
    SteamCMD запоминает вход, и для обновлений игры потом ничего вводить не нужно. Скачается около 1,5 ГБ.
    SteamCMD — программа для Intel: если macOS предложит установить Rosetta, согласитесь.
 2. Выбирать шлем не нужно: один APK работает на Quest 2, 3, 3S и Pico 4 / 4 Ultra.
-3. Нажмите «Собрать APK» и примите лицензии. Программа сама скачает Unity Hub, Unity и всё остальное.
-4. Когда попросят, войдите в Unity Hub с бесплатным аккаунтом Unity и вернитесь в программу.
+3. Нажмите «Собрать APK» и примите лицензии. Программа сама скачает Unity и всё остальное.
+4. Когда попросят, войдите в бесплатный аккаунт Unity в браузере и вернитесь в программу.
 5. Первая сборка идёт около часа на M1 Pro и новее, плюс загрузки. Не выключайте; если остановить, следующая сборка
    продолжит с того же места.
 6. Подключите шлем кабелем и нажмите «Установить на шлем». В шлеме игра будет в Библиотеке, в «Неизвестных источниках».

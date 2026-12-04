@@ -17,6 +17,8 @@ public sealed class CoreTests : IDisposable
     [InlineData("0.0.0", 1)]
     [InlineData("dev", 1)]
     [InlineData("2.10.5", 21005)]
+    [InlineData("1.5.2-test3", 10502)]
+    [InlineData("1.5.2-code", 10502)]
     public void VersionCode_GrowsWithReleases(string version, int code) =>
         Assert.Equal(code, BuildOptions.VersionCodeOf(version));
 
@@ -197,7 +199,7 @@ public sealed class CoreTests : IDisposable
         Assert.Equal("zip", File.ReadAllText(downloaded));
     }
 
-    private static string RepoRoot()
+    internal static string RepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !Directory.Exists(Path.Combine(dir.FullName, "builder")))

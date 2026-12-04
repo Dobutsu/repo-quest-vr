@@ -43,8 +43,9 @@ builder/
 |---|---|---|
 | export | AssetRipper 2.0.0 without a window (`--headless`, local HTTP API: `/Settings/Update`, `/LoadFolder`, `/Export/UnityProject`) | the game's files (sizes and dates), AssetRipper's version, settings |
 | bake | HarmonyBaker: RepoXR's patches are baked into the game's assemblies | the game's DLLs, RepoXR.dll and RepoXR.Standalone.dll from the kit, dependencies, the baker itself |
-| project | a copy of the export + Python scripts + plugins, `link.xml`, RepoXR's assets; Library is kept | the export, the bake output (DLL contents), the kit's contents |
-| unity | two editor runs: `QuestBuild.Prepare`, `QuestBuild.BuildApk` (`-versionName/-versionCode`) | the project, the version, build flags |
+| project | a copy of the export + Python scripts + plugins, `link.xml`, RepoXR's assets; Library is kept. Code only: the code is copied into the project on disk | the export, the bake output (DLL contents), the kit's contents apart from its version and tested games |
+| unity | two editor runs: `QuestBuild.Prepare`, `QuestBuild.BuildApk` (`-versionName/-versionCode`); `-scriptsOnly` when the last APK had the same assets | the project, the version, build flags |
+| universal | ovrport: one APK for Quest and Pico | Unity's APK, ovrport and Java, the version |
 
 Unity runs with `-timestamps`, so every line of `unity-prepare.log` and `unity-build.log` starts with its UTC time and
 thread (`2026-10-09T22:21:38.161Z|0x0203493f80|...`). The log parsing strips the prefix (`UnityBuildStep.WithoutTimestamp`);
@@ -54,6 +55,25 @@ the times show where a slow build on a player's PC spends them. The project step
 Each step writes a "stamp" of its inputs to the workspace's `state.json`. A step with an unchanged stamp is skipped,
 and an interrupted build resumes from the step that failed. So a builder update rebuilds from bake onward (the export
 stays), and a game update rebuilds from the export.
+
+**Code-only updates.** The project step splits the kit in two (`Kit.CodeHash`, `Kit.AssetsHash`). Code: RepoXR.dll,
+RepoXR.Standalone.dll, SteamShim with SteamKit2 (`prebuilt/repoxr`, `standalone`, `steam`) and our runtime scripts
+(`unity-tools/Runtime/*.cs`) that have no `.meta` of their own in the kit; a script with a fixed GUID (StereoHalo) is used
+by prefabs, and its serialized fields must match the assets built with it. Everything else is assets: Python scripts,
+editor code, shaders, native plugins, RepoXR's asset bundle, pinned downloads. The kit's version, tested games, licenses
+and SOURCES.md count for neither. With the export, the Unity version and the pins this gives `BuildContext.ProjectAssets`,
+which the project step and the Unity step store in `state.json` (`project-assets`, `unity-assets`) when they finish:
+
+- project: assets unchanged and the project on disk -> only the code goes in (the runtime part, RepoXR's plugins, our
+  runtime scripts; scripts the kit no longer has are deleted). Otherwise the project is recreated as before.
+- unity: the last APK had the same assets and `Library/Bee/Android/Prj` exists -> `QuestBuild.BuildApk -scriptsOnly`
+  (Unity's `BuildScriptsOnly`: IL2CPP and Gradle, the levels and assets come from the last build). If it fails for any
+  reason, the step builds everything as before. Durations go to `unityScriptsOnlyDurations` for the estimate.
+
+The baked game changes with RepoXR and counts as code: HarmonyBaker changes method bodies and adds a static class of
+native-hook wrappers, never serialized fields. A
+game update changes the export and so builds everything. When a release changes the fields of a script that assets
+use, the script needs a `.meta` in `unity-tools/Runtime` (a fixed GUID), or the change goes with an asset change.
 
 **AssetRipper gives assets random GUIDs on every export** (checked 2026-10-03: two exports in a row differ in 23,000
 files, mostly .meta). References are consistent within one export, so the result is unaffected. But after a new export,

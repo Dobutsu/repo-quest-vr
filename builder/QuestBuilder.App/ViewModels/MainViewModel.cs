@@ -183,7 +183,7 @@ public sealed partial class MainViewModel : ObservableObject, IBuildProgress
             var done = step.Id switch
             {
                 "unity-setup" => s.UnityReady,
-                "setup" => false,
+                "setup" or "universal-setup" => false,
                 _ => s.GamePath is not null && !s.PendingSteps.Contains(step.Id),
             };
             step.Reset(done ? StepStatus.UpToDate : StepStatus.Pending);

@@ -39,6 +39,8 @@ public sealed class BuildState
 
     /// <summary>Durations of earlier Unity builds in seconds (for the time estimate)</summary>
     public List<int> UnityBuildDurations { get; set; } = new();
+    /// <summary>Durations of earlier scripts-only Unity builds (code-only updates) in seconds</summary>
+    public List<int> UnityScriptsOnlyDurations { get; set; } = new();
 
     public static BuildState Load(string path)
     {
