@@ -142,6 +142,15 @@ namespace RepoQuest.Steam
         /// <summary>The saved login was refused by Steam (revoked or expired): a new login is needed</summary>
         public bool LoginRejected => loginRejected;
 
+        /// <summary>Connected to a Steam server (logged on or not)</summary>
+        public bool IsConnected => client.IsConnected;
+
+        /// <summary>The last failed logon's result ("InvalidPassword / Invalid"), empty after a successful one</summary>
+        public string LastLogonFailure { get; private set; } = "";
+
+        /// <summary>Why the last connection ended, empty while connected (the diagnostics self-test shows it)</summary>
+        public string LastDisconnect { get; private set; } = "";
+
         /// <summary>The account's persona name has arrived (right after the first logon on this device)</summary>
         public bool PersonaKnown => personaKnown.IsSet || session.PersonaName.Length > 0;
 
@@ -351,7 +360,7 @@ namespace RepoQuest.Steam
         public string GetLobbyData(ulong lobbyId, string key)
         {
             var lobby = Lobby(lobbyId);
-            return lobby != null && lobby.Metadata.TryGetValue(key, out var value) ? value : "";
+            return lobby != null ? LobbyMetadata.Get(lobby.Metadata, key) : "";
         }
 
         public ulong GetLobbyOwner(ulong lobbyId) => Lobby(lobbyId)?.OwnerSteamID?.ConvertToUInt64() ?? 0;
@@ -449,6 +458,7 @@ namespace RepoQuest.Steam
             if (cb.Result != EResult.OK)
             {
                 Log($"[Steam] logon failed: {cb.Result} / {cb.ExtendedResult}");
+                LastLogonFailure = $"{cb.Result} / {cb.ExtendedResult}";
                 if (cb.Result == EResult.InvalidPassword || cb.Result == EResult.AccessDenied || cb.Result == EResult.Expired ||
                     cb.Result == EResult.Revoked || cb.Result == EResult.InvalidSignature)
                     loginRejected = true;
@@ -456,6 +466,8 @@ namespace RepoQuest.Steam
             }
 
             reconnectDelaySeconds = 1;
+            LastLogonFailure = "";
+            LastDisconnect = "";
             friends.SetPersonaState(EPersonaState.Online);
             if (running && !signingOut && Interlocked.Exchange(ref announcedGame, 1) == 0)
                 SendGamesPlayed();
@@ -479,6 +491,7 @@ namespace RepoQuest.Steam
         private void OnDisconnected(SteamClient.DisconnectedCallback cb)
         {
             loggedOn.Reset();
+            LastDisconnect = cb.UserInitiated ? "closed by the game" : "lost or refused by the server";
             tickets.Reset();
             ownershipTicket = null;
             lock (joinedLobbies)

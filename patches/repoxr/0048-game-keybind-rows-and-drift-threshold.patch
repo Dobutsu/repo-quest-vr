@@ -1,0 +1,78 @@
+diff --git a/Source/Config.cs b/Source/Config.cs
+index 25367ee..4e2f6c5 100644
+--- a/Source/Config.cs
++++ b/Source/Config.cs
+@@ -127,6 +127,12 @@ public class Config(string assemblyPath, ConfigFile file)
+     public ConfigEntry<bool> VehicleHeadForward { get; } = file.Create("Input", nameof(VehicleHeadForward), false,
+         "When enabled, will make the scooters go forward based on head rotation instead of hand rotation.");
+ 
++    [ConfigDescriptor(customName: "Motorcycle Drift Threshold", percentage: true, pointerSize: 0.05f, stepSize: 0.05f)]
++    public ConfigEntry<float> VehicleDriftThreshold { get; } = file.Create("Input", nameof(VehicleDriftThreshold),
++        0.8f, new ConfigDescription(
++            "How far the movement stick has to be pushed sideways before the motorcycle drifts. Higher: steering with the hand or head and a diagonal push on the stick no longer start a drift.",
++            new AcceptableValueRange<float>(0.5f, 0.95f)));
++
+     [ConfigDescriptor(customName: "Whip Sideways Sensitivity", pointerSize: 0.05f, stepSize: 0.1f)]
+     public ConfigEntry<float> WhipSidewaysSensitivity { get; } = file.Create("Input", nameof(WhipSidewaysSensitivity),
+         0.5f, new ConfigDescription(
+diff --git a/Source/Patches/InputPatches.cs b/Source/Patches/InputPatches.cs
+index eae3986..b4a62b3 100644
+--- a/Source/Patches/InputPatches.cs
++++ b/Source/Patches/InputPatches.cs
+@@ -504,6 +504,26 @@ internal static class InputPatches
+         return false;
+     }
+ 
++    /// <summary>
++    /// R.E.P.O. 0.5.0's own keybind rows (the Gamepad settings page: Back, the inventory slots, ...) rebind the action
++    /// <see cref="InputManager.GetAction"/> gives them, which in VR is RepoXR's (on a Quest the controllers are also
++    /// an Android gamepad, so the row takes B or Y). The game saves only its own actions, so such a rebind worked until
++    /// the next start: the VR bindings are saved with it
++    /// </summary>
++    [HarmonyPatch(typeof(MenuKeybind), nameof(MenuKeybind.StopRebinding))]
++    [HarmonyPostfix]
++    private static void SaveVRBindingFromGameRow(MenuKeybind __instance, bool isDestroy)
++    {
++        var action = __instance.action;
++        if (isDestroy || action?.actionMap == null || VRInputSystem.Instance == null ||
++            action.actionMap.asset != VRInputSystem.Instance.Actions)
++            return;
++
++        VRInputSystem.Instance.SaveBindings();
++        Logger.LogInfo($"[Input] Saved VR bindings after the game's keybind row for {action.name}: " +
++                       $"{string.Join(", ", action.bindings.Select(binding => binding.effectivePath))}");
++    }
++
+     /// <summary>
+     /// Make the reset controls button reset only the VR controls, and keep flatscreen controls as-is
+     /// </summary>
+diff --git a/Source/Patches/Item/ItemVehiclePatches.cs b/Source/Patches/Item/ItemVehiclePatches.cs
+index aced992..6d5e5dc 100644
+--- a/Source/Patches/Item/ItemVehiclePatches.cs
++++ b/Source/Patches/Item/ItemVehiclePatches.cs
+@@ -28,6 +28,25 @@ internal static class ItemVehiclePatches
+         static float GetDriftDeadzone(ItemVehicle vehicle) => vehicle.currentDriver.IsVRPlayer() ? 0.5f : 0.1f;
+     }
+ 
++    /// <summary>
++    /// The drift starts when the driver's sideways input passes 0.1 (0.5 for a VR driver with RepoXR on the host). The
++    /// drift runs on the host, which may run the game without RepoXR, and a VR driver steers with the hand or the
++    /// head, so a slightly diagonal push on the stick drifted. The local VR driver sends no sideways input below its
++    /// own threshold (VR Settings): with any host, the drift needs a deliberate sideways push
++    /// </summary>
++    [HarmonyPatch(typeof(ItemVehicle), nameof(ItemVehicle.GamepadInputDirectionGet))]
++    [HarmonyPostfix]
++    private static void DriftThresholdPatch(ItemVehicle __instance, PlayerAvatar player, ref Vector3 __result)
++    {
++        if (!VRSession.InVR || !__instance.hasDrifting || !player || !player.isLocal || __instance.Driver != player ||
++            __result.x == 0)
++            return;
++
++        var stick = RepoXR.Input.Actions.Instance["Movement"].ReadValue<Vector2>().x;
++        if (Mathf.Abs(stick) < Plugin.Config.VehicleDriftThreshold.Value)
++            __result.x = 0;
++    }
++
+     /// <summary>
+     /// R.E.P.O. 0.5.0: movement, steering and drift no longer ask the camera themselves, they all read
+     /// <see cref="ItemVehicle.ControlCameraForward"/>; the VR forward (head or hand) goes in there once

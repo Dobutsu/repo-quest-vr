@@ -1,0 +1,22 @@
+diff --git a/Source/Config.cs b/Source/Config.cs
+index 4e2f6c5..01e9e36 100644
+--- a/Source/Config.cs
++++ b/Source/Config.cs
+@@ -34,6 +34,17 @@ public class Config(string assemblyPath, ConfigFile file)
+     public ConfigEntry<bool> DisableVRPresence { get; } = file.Create("General", nameof(DisableVRPresence), false,
+         "Disable the addition of VR status to Discord and Steam prescence.");
+ 
++    // Quest port: RepoXR.Standalone/Diagnostics.cs. A log of the game, RepoXR, Steam and Photon in the headset's
++    // Download/REPO-VR folder, for players without adb; it keeps recording across launches until turned off
++    [ConfigDescriptor(customName: "Diagnostic Log", trueText: "Recording", falseText: "Off"), QuestOnly]
++    public ConfigEntry<bool> DiagnosticLog { get; } = file.Create("General", nameof(DiagnosticLog), false,
++        "Writes a detailed log (game, VR mod, Steam, Photon; tokens and passwords masked) to the headset's Download/REPO-VR folder. Stays on across restarts until you turn it off, so it also records the Steam login at startup.");
++
++    // Quest port: not a setting, "Run" starts the self-test (OK/FAIL for network, Steam, Photon, mic, config)
++    [ConfigDescriptor(customName: "Self-Test", trueText: "Run", falseText: "Idle"), QuestOnly]
++    public ConfigEntry<bool> RunSelfTest { get; } = file.Create("General", nameof(RunSelfTest), false,
++        "Checks the network, Steam, Photon, the microphone and this config, shows OK/FAIL and saves the result to Download/REPO-VR.");
++
+     // Gameplay configuration
+ 
+     [ConfigDescriptor]

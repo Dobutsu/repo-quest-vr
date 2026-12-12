@@ -1,0 +1,45 @@
+diff --git a/Source/UI/Controls/ControlOption.cs b/Source/UI/Controls/ControlOption.cs
+index d12f1d0..7233a52 100644
+--- a/Source/UI/Controls/ControlOption.cs
++++ b/Source/UI/Controls/ControlOption.cs
+@@ -11,9 +11,22 @@ public class ControlOption : MonoBehaviour
+     [SerializeField] protected TextMeshProUGUI controlName;
+     [SerializeField] protected TextMeshProUGUI controlText;
+ 
+-    public InputAction? action => control?.currentInput.action is { } reference
+-        ? playerInput.actions.FindAction(reference.id)
+-        : null;
++    /// <summary>
++    /// Quest port: null until <see cref="Setup"/>. The baker makes RepoXR's fields public (AssemblyBaker.Publicize),
++    /// so Unity serializes <c>control</c> and a new row gets an empty RemappableControl (no input) instead of null; a
++    /// toggle row's MenuTwoOptions fetches during Instantiate, before Awake and Setup, which threw here (1.5.3-rc1)
++    /// </summary>
++    public InputAction? action
++    {
++        get
++        {
++            if (control?.currentInput == null || control.currentInput.action is not { } reference)
++                return null;
++            if (playerInput == null)
++                playerInput = VRInputSystem.Instance.GetPlayerInput();
++            return playerInput ? playerInput.actions.FindAction(reference.id) : null;
++        }
++    }
+ 
+     private PlayerInput playerInput;
+     private RebindManager manager;
+@@ -64,6 +77,14 @@ public class ControlOption : MonoBehaviour
+         control = remappableControl;
+ 
+         controlName.text = control.controlName;
++
++        // Quest port: the toggle's fetch during Instantiate had no action yet; fetch again now that it has one
++        // (enabling MenuTwoOptions runs its fetch, which only shows the state and changes no setting)
++        if (control.toggleable && GetComponentInChildren<MenuTwoOptions>() is { } toggle)
++        {
++            toggle.enabled = false;
++            toggle.enabled = true;
++        }
+     }
+ 
+     public void ReloadBinding()

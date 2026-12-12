@@ -23,7 +23,7 @@ namespace RepoXR.Standalone
 
         private static SteamMenu menu;
 
-        private static string SessionPath => Path.Combine(Application.persistentDataPath, "steam-session.json");
+        internal static string SessionPath => Path.Combine(Application.persistentDataPath, "steam-session.json");
 
         /// <summary>The logged-in account's backend; null while offline (never logged in, or logged out)</summary>
         internal static SteamKitBackend Backend { get; private set; }
@@ -160,6 +160,13 @@ namespace RepoXR.Standalone
         private bool looking;
         private bool showingAccount;
 
+        // An invite waits here while another popup is open (see ShowInvite)
+        private const float InviteWaitSeconds = 300f;
+        private ulong pendingInviteFriend;
+        private ulong pendingInviteLobby;
+        private string pendingInviteName;
+        private float pendingInviteSince;
+
         private MenuPageMain decoratedPage;
         private MenuButton steamButton;
         private Color steamButtonColor;
@@ -206,6 +213,9 @@ namespace RepoXR.Standalone
                 steamButton = AddSteamButton(main);
                 steamButtonUpdate = 0f;
             }
+
+            if (pendingInviteName != null)
+                TryShowPendingInvite();
 
             if (steamButton && Time.unscaledTime >= steamButtonUpdate)
             {
@@ -447,6 +457,32 @@ namespace RepoXR.Standalone
                 return;
             }
 
+            // A newer invite replaces one still waiting
+            pendingInviteFriend = friendId;
+            pendingInviteLobby = lobbyId;
+            pendingInviteName = name;
+            pendingInviteSince = Time.unscaledTime;
+            if (!TryShowPendingInvite())
+                Debug.Log($"[RepoXR.Standalone] Steam: invite from {name} waits until the open popup is closed");
+        }
+
+        private bool TryShowPendingInvite()
+        {
+            if (Time.unscaledTime - pendingInviteSince > InviteWaitSeconds)
+            {
+                Debug.Log($"[RepoXR.Standalone] Steam: invite from {pendingInviteName} dropped, no free menu for {InviteWaitSeconds:0} s");
+                pendingInviteName = null;
+                return false;
+            }
+            if (!MenuFreeForPopup())
+                return false;
+
+            var backend = SteamSetup.Backend;
+            var friendId = pendingInviteFriend;
+            var lobbyId = pendingInviteLobby;
+            var name = pendingInviteName;
+            pendingInviteName = null;
+
             popUp.option1Event = new UnityEngine.Events.UnityEvent();
             popUp.option1Event.AddListener(() =>
             {
@@ -459,6 +495,34 @@ namespace RepoXR.Standalone
 
             MenuManager.instance.PagePopUpTwoOptions(popUp, InviteHeader, null, HeaderColor,
                 $"<b>{name}</b> invites you to play R.E.P.O.", null, "JOIN", null, "LATER", null, true);
+            Debug.Log($"[RepoXR.Standalone] Steam: invite from {name} shown");
+            return true;
+        }
+
+        /// <summary>
+        /// Whether a two-option popup opened now can be clicked. R.E.P.O. 0.5.4 opens it on top of the current page and
+        /// makes that page its parent: buttons only react while the parent page is Active. Opened over another popup (the
+        /// "Game does not exist" message, 1.5.3-rc2), the parent goes Inactive and never comes back, and the popup below
+        /// loses its turn to the higher priority one: neither JOIN nor OK could be pressed
+        /// </summary>
+        internal static bool MenuFreeForPopup()
+        {
+            var menu = MenuManager.instance;
+            var page = menu ? menu.currentMenuPage : null;
+            if (!page || page.currentPageState != MenuPage.PageState.Active)
+                return false;
+            if (page.GetComponent<MenuPagePopUp>() || page.GetComponent<MenuPageTwoOptions>() ||
+                page.GetComponent<MenuPagePopUpTextInput>())
+                return false;
+
+            // A popup or text page opened above it without becoming the current page
+            foreach (var other in menu.allPages)
+            {
+                if (other && other != page && other.interactionPriority > page.interactionPriority &&
+                    other.currentPageState != MenuPage.PageState.Closing && other.currentPageState != MenuPage.PageState.Closed)
+                    return false;
+            }
+            return true;
         }
 
         private static IEnumerator LogFriends()

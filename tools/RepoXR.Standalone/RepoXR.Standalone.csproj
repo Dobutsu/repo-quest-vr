@@ -43,6 +43,31 @@
             <HintPath>$(GameManaged)/PhotonVoice.dll</HintPath>
             <Private>false</Private>
         </Reference>
+        <!-- Diagnostics (VR Settings - Diagnostic Log, Self-Test): Photon, voice, mic -->
+        <Reference Include="PhotonVoice.API">
+            <HintPath>$(GameManaged)/PhotonVoice.API.dll</HintPath>
+            <Private>false</Private>
+        </Reference>
+        <Reference Include="Photon3Unity3D">
+            <HintPath>$(GameManaged)/Photon3Unity3D.dll</HintPath>
+            <Private>false</Private>
+        </Reference>
+        <Reference Include="PhotonRealtime">
+            <HintPath>$(GameManaged)/PhotonRealtime.dll</HintPath>
+            <Private>false</Private>
+        </Reference>
+        <Reference Include="PhotonUnityNetworking">
+            <HintPath>$(GameManaged)/PhotonUnityNetworking.dll</HintPath>
+            <Private>false</Private>
+        </Reference>
+        <Reference Include="UnityEngine.AudioModule">
+            <HintPath>$(GameManaged)/UnityEngine.AudioModule.dll</HintPath>
+            <Private>false</Private>
+        </Reference>
+        <Reference Include="UnityEngine.AndroidJNIModule">
+            <HintPath>$(GameManaged)/UnityEngine.AndroidJNIModule.dll</HintPath>
+            <Private>false</Private>
+        </Reference>
         <Reference Include="UnityEngine.CoreModule">
             <HintPath>$(GameManaged)/UnityEngine.CoreModule.dll</HintPath>
             <Private>false</Private>

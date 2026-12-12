@@ -35,7 +35,11 @@ namespace RepoXR.Standalone
         private static void StartPlugin()
         {
             if (Application.platform == RuntimePlatform.Android)
+            {
+                // First: a diagnostic log left on records Steam's login below
+                StartDiagnostics();
                 InstallSteam();
+            }
 
             try
             {
@@ -53,10 +57,36 @@ namespace RepoXR.Standalone
                 host.AddComponent(pluginType);
 
                 Debug.Log("[RepoXR.Standalone] plugin started");
+                if (Application.platform == RuntimePlatform.Android)
+                    AttachDiagnostics(host);
             }
             catch (Exception e)
             {
                 Debug.LogError($"[RepoXR.Standalone] failed to start RepoXR: {e}");
+            }
+        }
+
+        private static void StartDiagnostics()
+        {
+            try
+            {
+                Diagnostics.Boot();
+            }
+            catch (Exception e)
+            {
+                Debug.LogError($"[RepoXR.Standalone] diagnostics failed to start: {e}");
+            }
+        }
+
+        private static void AttachDiagnostics(GameObject host)
+        {
+            try
+            {
+                Diagnostics.AttachConfig(host);
+            }
+            catch (Exception e)
+            {
+                Debug.LogError($"[RepoXR.Standalone] diagnostics settings failed: {e}");
             }
         }
 

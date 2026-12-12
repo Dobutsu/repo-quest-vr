@@ -33,6 +33,18 @@
 #   0047-save-and-reset-vr-bindings  (EviLinArm, PR #11, issue #8) rebinds are saved from the player's active input
 #                                    asset and survive a restart; Reset clears the saved hand's overrides and keeps the
 #                                    port's left-handed defaults
+#   0048-game-keybind-rows-and-drift-threshold  (issue #8) a rebind on the game's own keybind rows (Settings -
+#                                    Gamepad: Back, inventory slots; Quest controllers are also an Android gamepad)
+#                                    changed RepoXR's action but only the game's actions were saved: the VR bindings
+#                                    are saved after it. VR Settings - Motorcycle Drift Threshold (default 80%): the
+#                                    local VR driver sends no sideways input below it, so the drift (run by the host,
+#                                    0.1 in vanilla) needs a deliberate sideways push on the stick
+#   0049-diagnostics-settings     VR Settings - General (Quest): Diagnostic Log and Self-Test; the work is in
+#                                    tools/RepoXR.Standalone/Diagnostics.cs (log in Download/REPO-VR, see
+#                                    docs/diagnostics.md)
+#   0050-control-row-before-setup  the baker publicizes RepoXR, so Unity serializes ControlOption.control and a new
+#                                    Controls row has an empty one: the toggle rows' fetch during Instantiate threw
+#                                    (1.5.3-rc1, 3 per opening). No action until Setup, then the toggle fetches again
 # Built against the game in work/game (RepoXR's tester mode): the REPO package on DaXcess' feed stops at 0.4.4
 set -euo pipefail
 
