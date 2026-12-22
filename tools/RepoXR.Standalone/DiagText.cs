@@ -47,8 +47,9 @@ namespace RepoXR.Standalone
             string.IsNullOrEmpty(accountName) ? "" : accountName.Substring(0, Math.Min(2, accountName.Length)) + "***";
 
         /// <summary>
-        /// Steam's TCP servers as host:port, in the order Steam gave: ISteamDirectory/GetCMList's "serverlist" (strings),
-        /// or GetCMListForConnect's "netfilter" entries (objects)
+        /// Steam's WebSocket servers as host:port (what SteamKit connects to: TCP logons stopped working on
+        /// 21.12.2026), in the order Steam gave: GetCMListForConnect's "websockets" entries (objects), or GetCMList's
+        /// "serverlist_websockets" (strings). TCP entries ("netfilter", "serverlist") are skipped
         /// </summary>
         public static List<(string host, int port)> ParseCmList(string json)
         {
@@ -56,18 +57,18 @@ namespace RepoXR.Standalone
             if (string.IsNullOrEmpty(json))
                 return result;
 
-            // GetCMList: "serverlist":["155.133.230.50:27017",...] (not "serverlist_websockets")
-            var legacy = Regex.Match(json, @"""serverlist""\s*:\s*\[([^\]{]*)\]");
+            // GetCMList: "serverlist_websockets":["cmp1-sgp1.steamserver.net:27019",...]
+            var legacy = Regex.Match(json, @"""serverlist_websockets""\s*:\s*\[([^\]{]*)\]");
             if (legacy.Success)
                 foreach (Match entry in Regex.Matches(legacy.Groups[1].Value, @"""([^""]+)"""))
                     AddEndpoint(result, entry.Groups[1].Value);
 
-            // GetCMListForConnect: {"endpoint":"cmp1-fra1.steamserver.net:27017","type":"netfilter",...}
+            // GetCMListForConnect: {"endpoint":"cmp1-sgp1.steamserver.net:443","type":"websockets",...}
             foreach (Match server in Regex.Matches(json, @"\{[^{}]*\}"))
             {
                 var type = Regex.Match(server.Value, @"""type""\s*:\s*""([^""]+)""");
                 var endpoint = Regex.Match(server.Value, @"""endpoint""\s*:\s*""([^""]+)""");
-                if (type.Success && endpoint.Success && type.Groups[1].Value == "netfilter")
+                if (type.Success && endpoint.Success && type.Groups[1].Value == "websockets")
                     AddEndpoint(result, endpoint.Groups[1].Value);
             }
             return result;

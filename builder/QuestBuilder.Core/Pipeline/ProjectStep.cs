@@ -42,6 +42,10 @@ public sealed class ProjectStep : BuildStep
           <assembly fullname="protobuf-net" preserve="all"/>
           <assembly fullname="protobuf-net.Core" preserve="all"/>
           <assembly fullname="System.Collections.Immutable" preserve="all"/>
+          <!-- SteamKit talks to Steam over WebSocket (TCP logons fail since 21.12.2026): Mono's ClientWebSocket -->
+          <assembly fullname="System">
+            <namespace fullname="System.Net.WebSockets" preserve="all"/>
+          </assembly>
         </linker>
         """;
 

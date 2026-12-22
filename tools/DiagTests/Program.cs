@@ -22,11 +22,12 @@ Check("keeps normal lines", DiagText.Mask(keep) == keep, DiagText.Mask(keep));
 Check("short account", DiagText.ShortAccount("dmitry") == "dm***", DiagText.ShortAccount("dmitry"));
 var json = "{\"response\":{\"serverlist\":[{\"endpoint\":\"cmp1-fra1.steamserver.net:27017\",\"legacy_endpoint\":\"1.2.3.4:27017\",\"type\":\"netfilter\",\"dc\":\"fra1\",\"realm\":\"steamglobal\",\"load\":10,\"wtd_load\":1.5},{\"endpoint\":\"ext1-fra1.steamserver.net:443\",\"type\":\"websockets\"}],\"success\":true}}";
 var list = DiagText.ParseCmList(json);
-Check("cm parse", list.Count == 1 && list[0].host == "cmp1-fra1.steamserver.net" && list[0].port == 27017, string.Join(",", list));
-var legacyJson = "{\"response\":{\"serverlist\":[\"155.133.230.50:27017\",\"103.10.124.125:27018\"],\"serverlist_websockets\":[\"ext1-sgp1.steamserver.net:443\"],\"result\":1}}";
+// SteamKit connects over WebSocket (TCP logons fail since 21.12.2026): only "websockets" servers count
+Check("cm parse", list.Count == 1 && list[0].host == "ext1-fra1.steamserver.net" && list[0].port == 443, string.Join(",", list));
+var legacyJson = "{\"response\":{\"serverlist\":[\"155.133.230.50:27017\",\"103.10.124.125:27018\"],\"serverlist_websockets\":[\"ext1-sgp1.steamserver.net:443\",\"cmp2-sgp1.steamserver.net:27019\"],\"result\":1}}";
 var l2 = DiagText.ParseCmList(legacyJson);
-Check("cm parse legacy", l2.Count == 2 && l2[0].host == "155.133.230.50" && l2[1].port == 27018, string.Join(",", l2));
-Check("cm parse websockets-only gives none", DiagText.ParseCmList("{\"serverlist\":[{\"endpoint\":\"a:1\",\"type\":\"websockets\"}]}").Count == 0, "");
+Check("cm parse legacy", l2.Count == 2 && l2[0].host == "ext1-sgp1.steamserver.net" && l2[1].port == 27019, string.Join(",", l2));
+Check("cm parse netfilter-only gives none", DiagText.ParseCmList("{\"serverlist\":[{\"endpoint\":\"a:1\",\"type\":\"netfilter\"}]}").Count == 0, "");
 // Lobby data: case-insensitive like Steamworks (the game reads "Region", a PC host writes "region")
 var lobbyData = new Dictionary<string, string> { ["BuildName"] = "v0.5.4.net3", ["region"] = "eu", ["RoomName"] = "1097" };
 Check("lobby key exact", RepoQuest.Steam.LobbyMetadata.Get(lobbyData, "region") == "eu", RepoQuest.Steam.LobbyMetadata.Get(lobbyData, "region"));

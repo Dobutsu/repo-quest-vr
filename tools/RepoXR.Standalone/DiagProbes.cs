@@ -4,6 +4,8 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
+using System.Net.WebSockets;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace RepoXR.Standalone
@@ -14,8 +16,8 @@ namespace RepoXR.Standalone
     /// </summary>
     public static class DiagProbes
     {
-        // GetCMList: the TCP servers SteamKit connects to (GetCMListForConnect now lists only WebSocket servers)
-        public const string SteamDirectoryUrl = "https://api.steampowered.com/ISteamDirectory/GetCMList/v1/?cellid=0";
+        // GetCMListForConnect: the WebSocket servers SteamKit connects to (SteamKitBackend.Protocol)
+        public const string SteamDirectoryUrl = "https://api.steampowered.com/ISteamDirectory/GetCMListForConnect/v1/?cellid=0";
 
         // The Photon name server R.E.P.O. connects to first (UDP 27000 with the game's alternative ports, WSS on 443)
         public const string PhotonNameServer = "ns.photonengine.io";
@@ -73,7 +75,31 @@ namespace RepoXR.Standalone
             }
         }
 
-        /// <summary>Steam's server list over HTTPS, then a TCP connection to the first servers that answer</summary>
+        /// <summary>A WebSocket handshake with a Steam server, the way SteamKit opens it (wss://host:port/cmsocket/)</summary>
+        public static async Task<(bool ok, string detail)> SteamWebSocket(string host, int port, int timeoutMs = 5000)
+        {
+            var watch = Stopwatch.StartNew();
+            try
+            {
+                using var socket = new ClientWebSocket();
+                using var cancel = new CancellationTokenSource(timeoutMs);
+                await socket.ConnectAsync(new Uri($"wss://{host}:{port}/cmsocket/"), cancel.Token).ConfigureAwait(false);
+                var connected = $"{host}:{port} in {watch.ElapsedMilliseconds} ms";
+                try { await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "", CancellationToken.None).ConfigureAwait(false); }
+                catch (Exception) { }
+                return (true, connected);
+            }
+            catch (OperationCanceledException)
+            {
+                return (false, $"{host}:{port} timed out after {timeoutMs} ms");
+            }
+            catch (Exception e)
+            {
+                return (false, $"{host}:{port}: {Short(e)}");
+            }
+        }
+
+        /// <summary>Steam's server list over HTTPS, then a WebSocket handshake with the first servers that answer</summary>
         public static async Task<(bool ok, string detail)> SteamCm()
         {
             var (ok, detail, body) = await Get(SteamDirectoryUrl).ConfigureAwait(false);
@@ -82,18 +108,18 @@ namespace RepoXR.Standalone
 
             var servers = DiagText.ParseCmList(body);
             if (servers.Count == 0)
-                return (false, "server list is empty");
+                return (false, "server list has no WebSocket servers");
 
             var failures = 0;
             foreach (var (host, port) in servers.Take(3))
             {
-                var (tcpOk, tcpDetail) = await Tcp(host, port).ConfigureAwait(false);
-                if (tcpOk)
-                    return (true, $"{servers.Count} servers, connected to {tcpDetail}");
+                var (wsOk, wsDetail) = await SteamWebSocket(host, port).ConfigureAwait(false);
+                if (wsOk)
+                    return (true, $"{servers.Count} servers, WebSocket to {wsDetail}");
                 failures++;
-                Trace($"[Diag] Steam server {tcpDetail}");
+                Trace($"[Diag] Steam server {wsDetail}");
             }
-            return (false, $"{servers.Count} servers listed, the first {failures} refused TCP (firewall, VPN or DNS?)");
+            return (false, $"{servers.Count} servers listed, the first {failures} refused WebSocket (firewall, VPN or DNS?)");
         }
 
         /// <summary>Where probe details go besides the result (the diagnostic log)</summary>

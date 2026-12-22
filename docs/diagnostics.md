@@ -11,7 +11,7 @@ VR Settings - General (Quest builds only, `tools/RepoXR.Standalone/Diagnostics.c
   kept under 40 MB by deleting the oldest logs, never the current session's first part. Flushed every second and on
   errors.
 - **Self-Test: Run.** About 20 s, results in a popup and in `Download/REPO-VR/repo-vr-selftest-<date>-<time>.txt`:
-  network, DNS, Steam servers (ISteamDirectory/GetCMList + TCP to the first 3), saved Steam login, Steam logon
+  network, DNS, Steam servers (ISteamDirectory/GetCMListForConnect + a WebSocket handshake with the first 3, as SteamKit connects), saved Steam login, Steam logon
   (waits 15 s, shows the last logon failure), Photon (TCP to ns.photonengine.io:443 and the game's Photon state),
   mic permission and level (voice chat's level meter in a game, otherwise 3 s of recording), RepoXR config
   read/write, diagnostic log state.

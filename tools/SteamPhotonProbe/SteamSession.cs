@@ -14,7 +14,8 @@ internal sealed class SteamSession : IDisposable
 {
     public const uint RepoAppId = 3241660;
 
-    private readonly SteamClient client = new();
+    // WebSocket like the shim (SteamKitBackend.Protocol): Steam's CMs refuse TCP logons since 21.12.2026
+    private readonly SteamClient client = new(SteamConfiguration.Create(b => b.WithProtocolTypes(ProtocolTypes.WebSocket)));
     private readonly CallbackManager manager;
     private readonly string sessionFile;
     private readonly string workDir;
